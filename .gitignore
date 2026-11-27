@@ -1,0 +1,13 @@
+# dữ liệu và mật khẩu: không commit
+data/*.dat
+data/*.bak
+db.properties
+# build / IDE
+out/
+bin/
+target/
+*.class
+.idea/
+.vscode/
+*.iml
+.DS_Store

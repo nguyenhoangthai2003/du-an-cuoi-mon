@@ -1,0 +1,4 @@
+# Chép thành db.properties rồi tự điền mật khẩu trên máy mình. KHÔNG commit db.properties.
+url=jdbc:sqlserver://localhost:1433;databaseName=library_loan;encrypt=true;trustServerCertificate=true
+user=sa
+password=
