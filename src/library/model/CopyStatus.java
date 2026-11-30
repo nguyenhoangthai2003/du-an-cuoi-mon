@@ -12,7 +12,7 @@ public enum CopyStatus {
         this.label = label;
     }
 
-    public String getLable(){
+    public String getLabel(){
         return label;
     }
 
