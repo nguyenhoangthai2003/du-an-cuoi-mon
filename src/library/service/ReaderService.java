@@ -5,14 +5,17 @@ import java.util.List;
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
+import library.repository.LoanRepository;
 import library.repository.ReaderRepository;
 import library.model.Reader;
 
 public class ReaderService {
     private final ReaderRepository readers;
+    private final LoanRepository loans; // chỉ dùng để kiểm tra trước khi xóa
 
-    public ReaderService(ReaderRepository readers) {
+    public ReaderService(ReaderRepository readers, LoanRepository loans) {
         this.readers = readers;
+        this.loans = loans;
     }
 
     public List<Reader> allReaders() {
@@ -25,7 +28,8 @@ public class ReaderService {
                 .orElseThrow(() -> new NotFoundException("độc giả", id));
     }
 
-    // Trùng mã thì ném DuplicateIdException. Dữ liệu sai đã bị Reader chặn từ constructor.
+    // Trùng mã thì ném DuplicateIdException. Dữ liệu sai đã bị Reader chặn từ
+    // constructor.
     public void addReader(Reader r) throws DuplicateIdException {
         if (readers.existsById(r.getId())) {
             throw new DuplicateIdException("độc giả", r.getId());
@@ -41,12 +45,13 @@ public class ReaderService {
     }
 
     // Giữ đúng chữ ký theo đặc tả: throws NotFoundException, BusinessException.
-    // TODO (BR-09): khi có LoanRepository, thêm tham số constructor và kiểm tra:
-    //   if (loans.existsByReader(id)) {
-    //       throw new BusinessException("Độc giả " + id + " đã có phiếu mượn, không thể xóa!");
-    //   }
+    // Độc giả đã có phiếu mượn thì không được xóa (BR-09)
     public void deleteReader(String id) throws NotFoundException, BusinessException {
-        getReader(id);   // không có thì ném NotFoundException ngay
+        getReader(id); // không có thì ném NotFoundException ngay
+        if (loans.existsByReader(id)) {
+            throw new BusinessException(
+                    "Độc giả " + id + " đã có phiếu mượn, không thể xóa!");
+        }
         readers.deleteById(id);
     }
 }
