@@ -6,6 +6,8 @@ Phần mềm console cho thư viện trường: quản lý đầu sách và từ
 
 > **Đặc tả đầy đủ** (chức năng, quy tắc nghiệp vụ, thiết kế từng lớp, kịch bản nghiệm thu, các bước theo slide) nằm ở [`docs/01-dac-ta.md`](docs/01-dac-ta.md). README này chỉ là bản tra cứu nhanh.
 
+> Các quyết định đã chốt: [`docs/02-quyet-dinh.md`](docs/02-quyet-dinh.md). Class diagram: [`docs/03-class-diagram.md`](docs/03-class-diagram.md).
+
 Tên thành viên: **A: Thái  ·  B: Hiếu  ·  C: M.Long  ·  D: T.Long**
 
 ## 1. Cấu trúc project
@@ -192,9 +194,9 @@ Không bắt đầu Bước 6 khi phần bộ nhớ và phần file chưa chạy
 
 ## 12. Việc cần chốt
 
-- [ ] Điền tên bốn thành viên A–D.
-- [ ] Vị trí enum và `Input`: đặc tả để enum trong `model` và `Input` trong `ui`. Nhóm giữ theo đặc tả hay đặt riêng `enums` / `util`.
-- [ ] Nhãn trạng thái bản sao: mục 9.3 ghi "Sẵn sàng", còn mục 2 và 3 (FR-02, BR-04) ghi "Có sẵn". Chọn một và dùng thống nhất.
-- [ ] C và D chốt chữ ký phương thức của `Loan` và `LoanDetail` ngay buổi 2.
-- [ ] B soạn nháp chữ ký các interface repository và gửi nhóm góp ý trước Bước 4.
+- [x] Điền tên bốn thành viên A–D.
+- [x] Vị trí enum và `Input`: giữ theo đặc tả (enum trong `model`, `Input` trong `ui`).
+- [x] Nhãn trạng thái bản sao: "Sẵn sàng", "Hư hỏng" (xem `docs/02-quyet-dinh.md`).
+- [ ] C và D chốt chữ ký phương thức của `Loan` và `LoanDetail`.
+- [x] Interface repository: mỗi interface một file.
 - [ ] Bật bảo vệ nhánh `main` (cần quyền chủ repo).
