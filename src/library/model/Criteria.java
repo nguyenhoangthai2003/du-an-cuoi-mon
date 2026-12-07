@@ -5,18 +5,25 @@ import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 
-/** Lớp chỉ để chứa các record tiêu chí / kết quả và enum sắp xếp (constructor private). */
+/**
+ * Lớp chỉ để chứa các record tiêu chí / kết quả và enum sắp xếp (constructor
+ * private).
+ */
 public final class Criteria {
-    private Criteria() {}
+    private Criteria() {
+    }
 
     // ---- Tìm sách ----
     public record BookCriteria(String title, String author, String category,
-                               Integer year, boolean availableOnly, BookSort sort) {
-        public BookSort sortOrDefault() { return sort == null ? BookSort.TITLE : sort; }
+            Integer year, boolean availableOnly, BookSort sort) {
+        public BookSort sortOrDefault() {
+            return sort == null ? BookSort.TITLE : sort;
+        }
     }
 
     public record BookView(String id, String title, String author, String category,
-                           int year, int totalCopies, int available, int loanCount) {}
+            int year, int totalCopies, int available, int loanCount) {
+    }
 
     public enum BookSort {
         TITLE("Tên sách", "b.title ASC",
@@ -29,8 +36,8 @@ public final class Criteria {
                 Comparator.comparingInt(BookView::loanCount).reversed());
 
         private final String label;
-        private final String sql;                       // ORDER BY cho bản JDBC (lấy từ enum)
-        private final Comparator<BookView> comparator;  // cho bản bộ nhớ / file
+        private final String sql; // ORDER BY cho bản JDBC (lấy từ enum)
+        private final Comparator<BookView> comparator; // cho bản bộ nhớ / file
 
         BookSort(String label, String sql, Comparator<BookView> comparator) {
             this.label = label;
@@ -38,24 +45,66 @@ public final class Criteria {
             this.comparator = comparator;
         }
 
-        public String getLabel() { 
-            return label; 
+        public String getLabel() {
+            return label;
         }
 
-
-        public String getSql() { 
-            return sql; 
+        public String getSql() {
+            return sql;
         }
 
-
-        public Comparator<BookView> getComparator() { 
-            return comparator; 
+        public Comparator<BookView> getComparator() {
+            return comparator;
         }
-
 
         @Override
-        public String toString() { 
-            return label; 
+        public String toString() {
+            return label;
         }
     }
+
+    /**
+ * Tiêu chí tra cứu phiếu mượn (FR-09). Thành phần null thì bỏ qua tiêu chí đó.
+ * from / to lọc theo ngày mượn, gồm cả hai đầu.
+ */
+// LoanCriteria 
+    public record LoanCriteria(String readerId, LoanStatus status, LocalDate from, LocalDate to) {
+
+        public LoanCriteria {
+            readerId = (readerId == null || readerId.isBlank()) ? null : readerId.trim();
+            if (from != null && to != null && from.isAfter(to))
+                throw new IllegalArgumentException("Từ ngày phải trước hoặc bằng đến ngày");
+        }
+
+        /** Không lọc gì: lấy mọi phiếu. */
+        public static LoanCriteria all() {
+            return new LoanCriteria(null, null, null, null);
+        }
+
+        public boolean isEmpty() {
+            return readerId == null && status == null && from == null && to == null;
+        }
+
+        /**
+         * Phiếu có thỏa tất cả tiêu chí đã đặt không (mã độc giả không phân biệt hoa
+         * thường).
+         */
+        public boolean matches(Loan loan) {
+            return (readerId == null || loan.getReaderId().equalsIgnoreCase(readerId))
+                    && (status == null || loan.getStatus() == status)
+                    && (from == null || !loan.getBorrowDate().isBefore(from))
+                    && (to == null || !loan.getBorrowDate().isAfter(to));
+        }
+    }
+
+    /** Một dòng kết quả tra cứu phiếu mượn (FR-09): books = tổng số cuốn trong phiếu, fine = tổng tiền phạt. */
+// LoanSummary
+public record LoanSummary(String id, String readerName, LocalDate borrowDate, LocalDate dueDate,
+                          LoanStatus status, int books, int notReturned, double fine) {
+
+    public static LoanSummary of(Loan loan, String readerName) {
+        return new LoanSummary(loan.getId(), readerName, loan.getBorrowDate(), loan.getDueDate(),
+                loan.getStatus(), loan.getDetails().size(), loan.notReturnedCount(), loan.totalFine());
+    }
+}
 }
