@@ -1,0 +1,9 @@
+# Chép file này thành db.properties (cùng thư mục gốc project) rồi điền mật khẩu thật.
+# db.properties đã bị .gitignore chặn, KHÔNG commit mật khẩu.
+#
+# SQL Server mặc định (cổng 1433):
+url=jdbc:sqlserver://localhost:1433;databaseName=library_loan;encrypt=true;trustServerCertificate=true
+# Nếu dùng instance có tên (ví dụ SQLEXPRESS), trong file .properties phải viết HAI dấu gạch ngược:
+# url=jdbc:sqlserver://localhost\\SQLEXPRESS;databaseName=library_loan;encrypt=true;trustServerCertificate=true
+user=sa
+password=123456
