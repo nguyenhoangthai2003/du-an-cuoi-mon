@@ -7,14 +7,13 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import library.exception.DuplicateIdException;
 
 /**
  * Phiếu mượn: một phiếu có nhiều bản sao, mỗi bản sao là một LoanDetail.
  * Bước 1 (OOP): kiểm tra dữ liệu ngay trong lớp, không để phiếu sai tồn tại.
  * Implements Serializable để Bước 5 (FileLoanRepository) ghi được ra file.
  */
-public class Loan implements Serializable {
+public class Loan implements Serializable, Identifiable<String> {
     private static final long serialVersionUID = 1L;
 
     private final String id;              // dạng PM20261025-001
@@ -70,6 +69,7 @@ public class Loan implements Serializable {
 
     // ---------- getter / setter ----------
 
+    @Override
     public String getId() { return id; }
     public String getReaderId() { return readerId; }
     public LocalDate getBorrowDate() { return borrowDate; }
