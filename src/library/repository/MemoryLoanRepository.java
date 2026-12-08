@@ -13,7 +13,9 @@ import library.model.BookCopy;
 import library.model.CopyStatus;
 import library.model.Loan;
 import library.model.Criteria.LoanCriteria;
-import library.model.Criteria.LoanSummary; 
+import library.model.Criteria.LoanSummary;
+import library.model.LoanDetail;
+import library.model.LoanStatus;
 import library.model.Page;
 import library.model.ReturnCondition;
 
@@ -50,6 +52,7 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
         }
         copies.forEach(c -> c.setStatus(CopyStatus.BORROWED));   // tới đây mới đổi dữ liệu
         data.put(loan.getId(), loan);
+        afterChange();
     }
 
     @Override
@@ -77,7 +80,11 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
 
     /** FR-07. */
     @Override
-    public int markOverdue(LocalDate today) { return LoanQueries.markOverdue(data.values(), today); }
+    public int markOverdue(LocalDate today) {
+        int changed = LoanQueries.markOverdue(data.values(), today);
+        if (changed > 0) afterChange();   // phiếu đổi trạng thái thì ghi lại file
+        return changed;
+    }
 
     /** FR-09: có phân trang. */
     @Override
@@ -85,26 +92,33 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
         return LoanQueries.search(data.values(), criteria, page, size, readers);
     }
 
+    /**
+     * Trả một bản sao (FR-05). Luật tính phạt và tình trạng khi trả là của D (FinePolicy, BR-06); ở đây chỉ
+     * ghi kết quả: dòng chi tiết được đánh dấu đã trả, bản sao đổi trạng thái theo tình trạng, hết sách thì
+     * phiếu thành Đã trả. FileLoanRepository kế thừa nên afterChange() sẽ tự ghi file.
+     */
     @Override
     public void returnCopy(String loanId, String copyId, LocalDate date, ReturnCondition cond, double fine)
             throws BusinessException, NotFoundException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'returnCopy'");
-    }   return LoanQueries.search(data.values(), criteria, page, size, readers);
+        Loan loan = findById(loanId).orElseThrow(() -> new NotFoundException("Phiếu mượn", loanId));
+        LoanDetail detail = loan.detail(copyId)
+                .orElseThrow(() -> new NotFoundException("Bản sao trong phiếu " + loanId, copyId));
+        if (detail.isReturned())
+            throw new BusinessException("Bản sao " + copyId + " đã được trả ngày " + detail.getReturnDate());
+        BookCopy copy = books.findCopy(copyId).orElseThrow(() -> new NotFoundException("Bản sao", copyId));
+
+        detail.markReturned(date, cond,(int) fine);
+        copy.setStatus(statusAfterReturn(cond));
+        if (loan.notReturnedCount() == 0) loan.setStatus(LoanStatus.RETURNED);
+        afterChange();
     }
 
-    @Override
-    public void returnCopy(String loanId, String copyId, LocalDate date, ReturnCondition cond, double fine)
-            throws BusinessException, NotFoundException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'returnCopy'");
-    }   return LoanQueries.search(data.values(), criteria, page, size, readers);
-    }
-
-    @Override
-    public void returnCopy(String loanId, String copyId, LocalDate date, ReturnCondition cond, double fine)
-            throws BusinessException, NotFoundException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'returnCopy'");
+    /** Trạng thái bản sao sau khi trả. Đối chiếu tên hằng số ReturnCondition/CopyStatus thật của nhóm. */
+    private static CopyStatus statusAfterReturn(ReturnCondition cond) {
+        return switch (cond.name()) {
+            case "LOST" -> CopyStatus.LOST;
+            case "DAMAGED" -> CopyStatus.DAMAGED;
+            default -> CopyStatus.AVAILABLE;
+        };
     }
 }

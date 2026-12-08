@@ -10,7 +10,9 @@ import library.model.Identifiable;
 
 public class MemoryRepository<T extends Identifiable<ID>, ID> implements GenericRepository<T, ID> {
     protected final Map<ID, T> data = new LinkedHashMap<>();
-
+    /** Móc cho lớp con (bản file) ghi dữ liệu ra đĩa sau mỗi thay đổi. Bản bộ nhớ không làm gì. */
+    protected void afterChange() {
+    }
     @Override
     public List<T> findAll() {
         return new ArrayList<>(data.values());   // trả bản sao để bên ngoài không sửa vào Map
