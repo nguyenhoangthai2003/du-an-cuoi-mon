@@ -46,7 +46,7 @@ public final class LoanQueries {
                         .thenComparing(Loan::getId, Comparator.reverseOrder()))
                 .map(l -> LoanSummary.of(l, readers.findById(l.getReaderId()).map(Reader::getName)
                         .orElse("(không rõ)")))
-                .toList();  
+                .toList();
         return Page.of(all, page, size);
     }
 
