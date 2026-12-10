@@ -14,7 +14,7 @@ import java.util.Optional;
  * Implements Serializable để Bước 5 (FileLoanRepository) ghi được ra file.
  */
 public class Loan implements Serializable, Identifiable<String> {
-    private static final double serialVersionUID = 1L;
+    
 
     private final String id;              // dạng PM20261025-001
     private final String readerId;        // dạng DG001

@@ -12,7 +12,7 @@ import java.util.Optional;
  * Serializable để FileLoanRepository ghi được cả phiếu ra file.
  */
 public class LoanDetail implements Serializable {
-    private static final double serialVersionUID = 1L;
+    
 
     private final String copyId;            // dạng S001-01
     private LocalDate returnDate;           // null = chưa trả

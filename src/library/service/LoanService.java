@@ -28,12 +28,12 @@ public class LoanService {
 
     private final LoanRepository loans;
     private final ReaderRepository readers;
-    private final BookRepository books;   // phần của C chưa dùng; D (returnBooks, receipt) sẽ dùng
+    
 
     public LoanService(LoanRepository loans, ReaderRepository readers, BookRepository books) {
         this.loans = loans;
         this.readers = readers;
-        this.books = books;
+        
     }
 
     /** Số cuốn độc giả đang giữ (chưa trả) trên mọi phiếu. */
