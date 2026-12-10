@@ -80,7 +80,7 @@ public class BookMenu {
         boolean availableOnly = Input.confirm("Chỉ hiện sách còn bản rảnh?");
         System.out.println("Sắp xếp theo:");
         BookSort sort = Input.choose("Chọn: ", BookSort.class);
-        showPages(new BookCriteria(title, author, category, yearFrom, yearTo, availableOnly, sort));
+        showPages(new BookCriteria(title, author, category, yearFrom, yearTo, sort, availableOnly));
     }
 
     // Hiện từng trang: n = trang sau, p = trang trước, số = nhảy tới trang, 0 = thoát
