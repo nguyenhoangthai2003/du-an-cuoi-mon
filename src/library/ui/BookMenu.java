@@ -2,10 +2,10 @@ package library.ui;
 
 import java.time.Year;
 import java.util.List;
-
 import library.model.Book;
 import library.model.BookCopy;
 import library.model.CopyStatus;
+
 import library.model.Criteria.BookCriteria;
 import library.model.Criteria.BookSort;
 import library.model.Criteria.BookView;
@@ -60,7 +60,7 @@ public class BookMenu {
     }
 
     // Bắt mọi lỗi và in thông báo, không bao giờ để chương trình dừng
-    private void execute(Action action) {
+    private void execute(Action action) { 
         try {
             action.run();
         } catch (Exception e) {
