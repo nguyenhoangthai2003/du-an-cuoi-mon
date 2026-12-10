@@ -29,7 +29,8 @@ public class MemoryBookRepository extends MemoryRepository<Book, String> impleme
                 .filter(b -> contains(b.getTitle(), c.title()))
                 .filter(b -> contains(b.getAuthor(), c.author()))
                 .filter(b -> contains(b.getCategory(), c.category()))
-                .filter(b -> c.year() == null || b.getPublishYear() >= c.year())
+                .filter(b -> c.yearFrom() == null || b.getPublishYear() >= c.yearFrom())
+                .filter(b -> c.yearTo() == null || b.getPublishYear() <= c.yearTo())
                 .filter(b -> !c.availableOnly() || b.availableCount() > 0)
                 .map(b -> new BookView(
                     b.getId(), 

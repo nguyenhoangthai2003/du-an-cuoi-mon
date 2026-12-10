@@ -1,21 +1,30 @@
 package library.model;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
-import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 
-/**
- * Lớp chỉ để chứa các record tiêu chí / kết quả và enum sắp xếp (constructor
- * private).
- */
 public final class Criteria {
     private Criteria() {
     }
 
     // ---- Tìm sách ----
+    /**
+     * Tiêu chí tìm sách (FR-08). Thành phần null (hoặc false) thì bỏ qua tiêu chí đó.
+     * Đặc tả 9.4 chỉ có một "year", nhưng FR-08 yêu cầu năm xuất bản từ - đến nên tách thành hai.
+     */
     public record BookCriteria(String title, String author, String category,
-            Integer year, boolean availableOnly, BookSort sort) {
+            Integer yearFrom, Integer yearTo, boolean availableOnly, BookSort sort) {
+        public BookCriteria {
+            if (yearFrom != null && yearTo != null && yearFrom > yearTo) {
+                throw new IllegalArgumentException("Năm xuất bản \"từ\" phải nhỏ hơn hoặc bằng \"đến\"");
+            }
+        }
+
+        /** Không lọc gì: lấy mọi đầu sách, sắp theo tên. */
+        public static BookCriteria none() {
+            return new BookCriteria(null, null, null, null, null, false, null);
+        }
+
         public BookSort sortOrDefault() {
             return sort == null ? BookSort.TITLE : sort;
         }
@@ -62,7 +71,6 @@ public final class Criteria {
             return label;
         }
     }
-
     /**
  * Tiêu chí tra cứu phiếu mượn (FR-09). Thành phần null thì bỏ qua tiêu chí đó.
  * from / to lọc theo ngày mượn, gồm cả hai đầu.
