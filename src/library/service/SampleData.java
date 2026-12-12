@@ -10,6 +10,7 @@ import library.model.CopyStatus;
 import library.model.Reader;
 import library.model.ReaderType;
 import library.repository.ReaderRepository;
+import library.repository.Repositories;
 
 // Dữ liệu mẫu cho chế độ File, cùng kịch bản với sql/02_sample_data.sql (làm ở Bước 6).
 // Danh sách dưới đây là nguồn: script SQL phải có đúng 15 sách và 10 độc giả như vậy.
@@ -90,5 +91,14 @@ public class SampleData {
             result.add(b);
         }
         return result;
+    }
+
+        // Nạp toàn bộ dữ liệu mẫu; mỗi loại chỉ nạp khi repository còn rỗng
+    public static void seed(Repositories repos) {
+        seedReaders(repos.readers());
+        if (repos.books().findAll().isEmpty()) {
+            books().forEach(repos.books()::insert);   // sách mang theo bản sao bên trong
+        }
+        // TODO: 15 phiếu mượn, chờ LoanDetail của D
     }
 }
