@@ -1,9 +1,12 @@
 package library.ui;
 
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.function.Consumer;
 
 import library.model.Page;
+import library.service.LoanService;
+import library.service.ReportService;
 
 /**
  * Menu chính của chương trình (Bước 2: khung).
@@ -25,14 +28,22 @@ public class ConsoleUI {
         Page<T> fetch(int page, int size) throws Exception;
     }
 
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MM/yyyy");
+
     private final BookMenu bookMenu;
     private final ReaderMenu readerMenu;
     private final LoanMenu loanMenu;
+    private final ReportService reports;
+    private final LoanService loanService;   // dùng cho mục Trả sách (FR-05) ở Bước 4
 
-    public ConsoleUI(BookMenu bookMenu, ReaderMenu readerMenu, LoanMenu loanMenu) {
+    public ConsoleUI(BookMenu bookMenu, ReaderMenu readerMenu, LoanMenu loanMenu,
+                     ReportService reports, LoanService loanService) {
         this.bookMenu = bookMenu;
         this.readerMenu = readerMenu;
         this.loanMenu = loanMenu;
+        this.reports = reports;
+        this.loanService = loanService;
     }
 
     /** Vòng lặp menu chính. */
@@ -46,18 +57,72 @@ public class ConsoleUI {
                     2. Quản lý độc giả
                     3. Mượn sách
                     4. Trả sách (nối ở Bước 4)
-                    5. Báo cáo, thống kê (nối ở Bước 3)
+                    5. Báo cáo, thống kê
                     0. Thoát""");
             choice = Input.integer("Chọn: ", 0, 5);
             switch (choice) {
                 case 1 -> run(bookMenu::run);
                 case 2 -> run(readerMenu::run);
                 case 3 -> run(loanMenu::show);
-                case 4, 5 -> System.out.println("Chức năng này sẽ được nối ở bước sau.");
+                case 4 -> System.out.println("Chức năng này sẽ được nối ở bước sau.");
+                case 5 -> reportMenu();
                 default -> { }   // 0: thoát vòng lặp
             }
         } while (choice != 0);
         System.out.println("Tạm biệt!");
+    }
+
+    /** Menu báo cáo, thống kê (FR-10). */
+    private void reportMenu() {
+        int choice;
+        do {
+            System.out.println("""
+
+                    ===== BÁO CÁO, THỐNG KÊ =====
+                    1. Độc giả đang quá hạn (TK-02)
+                    2. Tiền phạt theo tháng (TK-03)
+                    3. Số bản sao theo trạng thái (TK-04)
+                    0. Quay lại""");
+            choice = Input.integer("Chọn: ", 0, 3);
+            switch (choice) {
+                case 1 -> run(this::showOverdue);
+                case 2 -> run(this::showFineByMonth);
+                case 3 -> run(this::showCopiesByStatus);
+                default -> { }
+            }
+        } while (choice != 0);
+    }
+
+    private void showOverdue() {
+        List<ReportService.OverdueItem> items = reports.overdue();
+        if (items.isEmpty()) {
+            System.out.println("Không có độc giả nào quá hạn.");
+            return;
+        }
+        System.out.printf("%-8s %-22s %-12s %-16s %-11s %-9s %s%n",
+                "Mã ĐG", "Tên", "SĐT", "Mã phiếu", "Hạn trả", "Ngày trễ", "Phạt tạm tính");
+        for (ReportService.OverdueItem i : items) {
+            System.out.printf("%-8s %-22s %-12s %-16s %-11s %-9d %,.0f đ%n",
+                    i.readerId(), i.readerName(), i.phone(), i.loanId(),
+                    i.dueDate().format(DAY), i.daysLate(), i.fine());
+        }
+    }
+
+    private void showFineByMonth() {
+        var byMonth = reports.fineByMonth();
+        if (byMonth.isEmpty()) {
+            System.out.println("Chưa có khoản phạt nào.");
+            return;
+        }
+        byMonth.forEach((month, total) ->
+                System.out.printf("Tháng %s: %,.0f đ%n", month.format(MONTH), total));
+        System.out.printf("Tổng cộng: %,.0f đ%n",
+                byMonth.values().stream().mapToDouble(Double::doubleValue).sum());
+    }
+
+    private void showCopiesByStatus() {
+        reports.copiesByStatus().forEach((status, count) ->
+                System.out.printf("%-12s: %d%n", status.getLabel(), count));
     }
 
     /**
