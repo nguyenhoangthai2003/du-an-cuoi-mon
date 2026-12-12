@@ -1,10 +1,16 @@
 package library.ui;
 
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import library.model.Loan;
+import library.model.LoanDetail;
 import library.model.Page;
+import library.model.ReturnCondition;
+import library.model.ReturnLine;
 import library.service.LoanService;
 import library.service.ReportService;
 
@@ -35,7 +41,7 @@ public class ConsoleUI {
     private final ReaderMenu readerMenu;
     private final LoanMenu loanMenu;
     private final ReportService reports;
-    private final LoanService loanService;   // dùng cho mục Trả sách (FR-05) ở Bước 4
+    private final LoanService loanService;   // mục Trả sách (FR-05)
 
     public ConsoleUI(BookMenu bookMenu, ReaderMenu readerMenu, LoanMenu loanMenu,
                      ReportService reports, LoanService loanService) {
@@ -56,7 +62,7 @@ public class ConsoleUI {
                     1. Quản lý sách
                     2. Quản lý độc giả
                     3. Mượn sách
-                    4. Trả sách (nối ở Bước 4)
+                    4. Trả sách
                     5. Báo cáo, thống kê
                     0. Thoát""");
             choice = Input.integer("Chọn: ", 0, 5);
@@ -64,12 +70,54 @@ public class ConsoleUI {
                 case 1 -> run(bookMenu::run);
                 case 2 -> run(readerMenu::run);
                 case 3 -> run(loanMenu::show);
-                case 4 -> System.out.println("Chức năng này sẽ được nối ở bước sau.");
+                case 4 -> run(this::returnMenu);
                 case 5 -> reportMenu();
                 default -> { }   // 0: thoát vòng lặp
             }
         } while (choice != 0);
         System.out.println("Tạm biệt!");
+    }
+
+    /** FR-05: trả cả phiếu hoặc từng cuốn, chọn tình trạng, in biên lai. */
+    private void returnMenu() throws Exception {
+        String loanId = Input.required("Mã phiếu mượn: ");
+        Loan loan = loanService.getLoan(loanId);
+        List<LoanDetail> open = loan.getDetails().stream().filter(d -> !d.isReturned()).toList();
+        if (open.isEmpty()) {
+            System.out.println("Phiếu " + loanId + " đã trả hết.");
+            return;
+        }
+        System.out.println("Các bản sao chưa trả:");
+        open.forEach(d -> System.out.println("  - " + d.getCopyId()));
+
+        System.out.println("1. Trả cả phiếu (mọi cuốn bình thường)\n2. Trả từng cuốn\n0. Hủy");
+        int mode = Input.integer("Chọn: ", 0, 2);
+        if (mode == 0) return;
+        LocalDate date = Input.optionalDate("Ngày trả");
+        if (date == null) date = LocalDate.now();
+
+        List<ReturnLine> lines = new ArrayList<>();
+        if (mode == 1) {
+            lines.addAll(loanService.returnBooks(loanId, List.of(), ReturnCondition.NORMAL, date));
+        } else {
+            final LocalDate returnDate = date;
+            while (true) {
+                List<String> left = loanService.getLoan(loanId).getDetails().stream()
+                        .filter(d -> !d.isReturned()).map(LoanDetail::getCopyId).toList();
+                if (left.isEmpty()) break;
+                System.out.println("Còn chưa trả: " + String.join(", ", left));
+                String copyId = Input.line("Mã bản sao cần trả (Enter để dừng): ");
+                if (copyId.isEmpty()) break;
+                ReturnCondition cond = Input.choose("Tình trạng: ", ReturnCondition.class);
+                run(() -> lines.addAll(loanService.returnBooks(loanId, List.of(copyId), cond, returnDate)));
+            }
+        }
+        if (lines.isEmpty()) {
+            System.out.println("Chưa trả cuốn nào.");
+            return;
+        }
+        System.out.println();
+        System.out.print(loanService.receipt(loanId, lines));
     }
 
     /** Menu báo cáo, thống kê (FR-10). */
