@@ -1,14 +1,21 @@
 package library.service;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 import library.model.Book;
 import library.model.BookCopy;
 import library.model.CopyStatus;
+import library.model.Loan;
+import library.model.LoanStatus;
 import library.model.Reader;
 import library.model.ReaderType;
+import library.model.ReturnCondition;
+import library.repository.LoanRepository;
 import library.repository.ReaderRepository;
 import library.repository.Repositories;
 
@@ -93,12 +100,78 @@ public class SampleData {
         return result;
     }
 
-        // Nạp toàn bộ dữ liệu mẫu; mỗi loại chỉ nạp khi repository còn rỗng
     public static void seed(Repositories repos) {
         seedReaders(repos.readers());
         if (repos.books().findAll().isEmpty()) {
-            books().forEach(repos.books()::insert);   // sách mang theo bản sao bên trong
+            books().forEach(repos.books()::insert);
+            seedLoans(repos.loans(), LocalDate.now());
         }
-        // TODO: 15 phiếu mượn, chờ LoanDetail của D
+    }
+
+    // 15 phiếu mẫu, cùng kịch bản sql/02_sample_data.sql. Ngày tính tương đối so
+    // với today.
+    public static void seedLoans(LoanRepository loans, LocalDate today) {
+        try {
+            // 7 phiếu đã trả: dùng insert, vì S008-02 (Hư hỏng) và S013-03 (Mất) sẽ bị
+            // create từ chối
+            for (Loan l : returnedLoans(today))
+                loans.insert(l);
+            // 8 phiếu đang mượn: create tự chuyển 14 bản sao sang Đang mượn
+            for (Loan l : activeLoans(today))
+                loans.create(l);
+            loans.markOverdue(today); // DG004, DG006 -> Quá hạn
+        } catch (Exception e) {
+            throw new IllegalStateException("Dữ liệu mẫu phiếu mượn sai: " + e.getMessage(), e);
+        }
+    }
+
+    private static final DateTimeFormatter ID_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    // b: số ngày trước hôm nay lúc mượn; due: hạn trả tính từ hôm nay
+    private static Loan newLoan(LocalDate today, String readerId, int b, int due, List<String> copyIds) {
+        LocalDate borrow = today.minusDays(b);
+        return new Loan("PM" + borrow.format(ID_DATE) + "-001", readerId, borrow, today.plusDays(due), copyIds);
+    }
+
+    private record Back(String copyId, int daysAgo, ReturnCondition cond, double fine) {
+    }
+
+    private static Loan returned(LocalDate today, String readerId, int b, int due, Back... backs) {
+        List<String> ids = Arrays.stream(backs).map(Back::copyId).toList();
+        Loan loan = newLoan(today, readerId, b, due, ids);
+        for (Back x : backs)
+            loan.detail(x.copyId()).orElseThrow()
+                    .markReturned(today.minusDays(x.daysAgo()), x.cond(), x.fine());
+        loan.setStatus(LoanStatus.RETURNED);
+        return loan;
+    }
+
+    private static List<Loan> returnedLoans(LocalDate t) {
+        ReturnCondition ok = ReturnCondition.NORMAL;
+        return List.of(
+                returned(t, "DG001", 40, -26, new Back("S002-02", 27, ok, 0)),
+                returned(t, "DG002", 35, -21, new Back("S003-02", 17, ok, 20_000)),
+                returned(t, "DG004", 45, -31, new Back("S008-01", 31, ok, 0),
+                        new Back("S008-02", 29, ReturnCondition.DAMAGED, 37_000)),
+                returned(t, "DG005", 50, -36, new Back("S013-01", 38, ok, 0),
+                        new Back("S013-03", 36, ReturnCondition.LOST, 70_000)),
+                returned(t, "DG007", 28, 2, new Back("S009-01", 12, ok, 0)),
+                returned(t, "DG010", 8, 22, new Back("S015-01", 3, ok, 0)),
+                returned(t, "DG009", 60, -30, new Back("S014-02", 33, ok, 0),
+                        new Back("S005-02", 33, ok, 0)));
+    }
+
+    private static List<Loan> activeLoans(LocalDate t) {
+        Loan dg009 = newLoan(t, "DG009", 22, 15, List.of("S011-01", "S012-01"));
+        dg009.setExtended(true); // đã gia hạn, đặt TRƯỚC khi create
+        return List.of(
+                newLoan(t, "DG001", 3, 11, List.of("S001-01")),
+                newLoan(t, "DG002", 5, 9, List.of("S002-01", "S003-01")),
+                newLoan(t, "DG007", 10, 20, List.of("S005-01", "S007-01", "S014-01")),
+                newLoan(t, "DG004", 25, -11, List.of("S004-01")),
+                newLoan(t, "DG006", 20, -6, List.of("S006-01", "S010-01")),
+                dg009,
+                newLoan(t, "DG010", 2, 28, List.of("S015-01", "S001-02")),
+                newLoan(t, "DG008", 1, 29, List.of("S015-02")));
     }
 }
