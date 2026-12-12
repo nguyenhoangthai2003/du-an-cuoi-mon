@@ -1,0 +1,28 @@
+package library.service;
+
+import library.model.Identifiable;
+import library.repository.GenericRepository;
+
+// FR-14: chuyển dữ liệu từ nguồn (file) sang đích (SQL Server).
+// Mã đã có ở đích thì BỎ QUA, nên chạy lại bao nhiêu lần cũng không nhân đôi dữ liệu.
+public class MigrationService {
+
+    // Kết quả một lần chuyển: số bản ghi thêm mới và số bản ghi bị bỏ qua vì trùng mã
+    public record Result(int added, int skipped) { }
+
+    // Dùng được cho mọi loại thực thể, vì chỉ dựa vào GenericRepository
+    public <T extends Identifiable<ID>, ID> Result migrate(
+            GenericRepository<T, ID> from, GenericRepository<T, ID> to) {
+        int added = 0;
+        int skipped = 0;
+        for (T item : from.findAll()) {
+            if (to.existsById(item.getId())) {
+                skipped++;
+            } else {
+                to.insert(item);
+                added++;
+            }
+        }
+        return new Result(added, skipped);
+    }
+}
