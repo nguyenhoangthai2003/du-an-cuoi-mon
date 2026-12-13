@@ -2,6 +2,7 @@ package library.service;
 
 import library.model.Identifiable;
 import library.repository.GenericRepository;
+import library.repository.Repositories;
 
 // FR-14: chuyển dữ liệu từ nguồn (file) sang đích (SQL Server).
 // Mã đã có ở đích thì BỎ QUA, nên chạy lại bao nhiêu lần cũng không nhân đôi dữ liệu.
@@ -24,5 +25,16 @@ public class MigrationService {
             }
         }
         return new Result(added, skipped);
+    }
+        // Kết quả chuyển cả ba loại dữ liệu
+    public record Summary(Result readers, Result books, Result loans) { }
+
+    // Thứ tự bắt buộc: độc giả, sách (kèm bản sao), rồi phiếu,
+    // vì phiếu tham chiếu độc giả và bản sao bằng khóa ngoại.
+    public Summary migrateAll(Repositories from, Repositories to) {
+        Result readers = migrate(from.readers(), to.readers());
+        Result books = migrate(from.books(), to.books());
+        Result loans = migrate(from.loans(), to.loans());
+        return new Summary(readers, books, loans);
     }
 }
