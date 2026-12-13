@@ -1,5 +1,7 @@
+
 package library.repository.jdbc;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -27,7 +29,7 @@ import library.repository.LoanRepository;
 
 /**
  * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create bằng transaction (rollback khi lỗi)
- * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy do D; insert, update, deleteById chưa làm.
+ * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy (D) cũng bằng transaction; insert, update, deleteById chưa làm.
  *
  * Quy tắc: mọi giá trị người dùng nhập chỉ đi qua dấu ? của PreparedStatement, không nối vào chuỗi SQL.
  * Chỉ ghép vào SQL những đoạn cố định do code này viết (điều kiện WHERE và tên cột lấy từ enum/hằng số).
@@ -308,10 +310,110 @@ public class JdbcLoanRepository implements LoanRepository {
         }
     }
 
+    /**
+     * FR-05 bằng MỘT transaction (phần của D): 3 câu lệnh cùng một Connection, lỗi thì rollback hết.
+     * 1) UPDATE dòng chi tiết CÓ ĐIỀU KIỆN return_date IS NULL: 0 dòng nghĩa là không có dòng đó hoặc đã trả rồi,
+     *    nên không bao giờ trả hai lần (kể cả khi hai máy cùng trả một bản sao).
+     * 2) UPDATE trạng thái bản sao theo tình trạng khi trả.
+     * 3) Đóng phiếu bằng NOT EXISTS: chỉ thành "Đã trả" khi không còn dòng nào chưa trả.
+     * Tiền phạt do tầng service tính (FinePolicy, BR-06), ở đây chỉ ghi lại.
+     */
     @Override
     public void returnCopy(String loanId, String copyId, LocalDate date, ReturnCondition cond, double fine)
             throws BusinessException, NotFoundException {
-        throw new UnsupportedOperationException("returnCopy: D làm ở Bước 7 (transaction, UPDATE có điều kiện return_date IS NULL)");
+        if (date == null) throw new BusinessException("Thiếu ngày trả");
+        if (cond == null) throw new BusinessException("Thiếu tình trạng sách khi trả");
+        if (fine < 0) throw new BusinessException("Tiền phạt không âm");
+
+        try (Connection c = connections.get()) {
+            c.setAutoCommit(false);
+            try {
+                returnCopyInTransaction(c, loanId, copyId, date, cond, fine);
+                c.commit();
+            } catch (BusinessException | NotFoundException | RuntimeException e) {
+                rollback(c);
+                throw e;
+            } catch (SQLException e) {
+                rollback(c);
+                throw dataError("Không trả được bản sao " + copyId + " của phiếu " + loanId, e);
+            }
+        } catch (SQLException e) {
+            throw dataError("Không mở hoặc đóng được kết nối khi trả sách", e);
+        }
+    }
+
+    private void returnCopyInTransaction(Connection c, String loanId, String copyId, LocalDate date,
+                                         ReturnCondition cond, double fine)
+            throws SQLException, BusinessException, NotFoundException {
+        if (!existsIn(c, "SELECT 1 FROM loan WHERE id = ?", loanId))
+            throw new NotFoundException("Phiếu mượn", loanId);
+
+        // 1) Đánh dấu đã trả: chỉ khi dòng này CHƯA trả
+        String markDetail = """
+                UPDATE loan_detail
+                   SET return_date = ?, return_condition = ?, fine = ?
+                 WHERE loan_id = ? AND copy_id = ? AND return_date IS NULL
+                """;
+        try (PreparedStatement ps = c.prepareStatement(markDetail)) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setString(2, cond.name());
+            ps.setBigDecimal(3, BigDecimal.valueOf(fine));
+            ps.setString(4, loanId);
+            ps.setString(5, copyId);
+            if (ps.executeUpdate() == 0) {
+                Exception why = detailNotReturnable(c, loanId, copyId);
+                if (why instanceof NotFoundException nf) throw nf;
+                throw (BusinessException) why;
+            }
+        }
+
+        // 2) Bản sao đổi trạng thái theo tình trạng khi trả
+        try (PreparedStatement ps = c.prepareStatement("UPDATE book_copy SET status = ? WHERE id = ?")) {
+            ps.setString(1, statusAfterReturn(cond).name());
+            ps.setString(2, copyId);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundException("Bản sao", copyId);
+            }
+        }
+
+        // 3) Đóng phiếu khi không còn dòng nào chưa trả
+        String closeLoan = """
+                UPDATE loan
+                   SET status = ?
+                 WHERE id = ? AND status <> ?
+                   AND NOT EXISTS (SELECT 1 FROM loan_detail d
+                                    WHERE d.loan_id = loan.id AND d.return_date IS NULL)
+                """;
+        try (PreparedStatement ps = c.prepareStatement(closeLoan)) {
+            ps.setString(1, LoanStatus.RETURNED.name());
+            ps.setString(2, loanId);
+            ps.setString(3, LoanStatus.RETURNED.name());
+            ps.executeUpdate();
+        }
+    }
+
+    /** UPDATE chi tiết ra 0 dòng: không có dòng đó (NotFound) hay đã trả rồi (Business). Kiểm tra trong cùng transaction. */
+    private static Exception detailNotReturnable(Connection c, String loanId, String copyId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT return_date FROM loan_detail WHERE loan_id = ? AND copy_id = ?")) {
+            ps.setString(1, loanId);
+            ps.setString(2, copyId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return new NotFoundException("Bản sao trong phiếu " + loanId, copyId);
+                Date returned = rs.getDate(1);
+                return new BusinessException("Bản sao " + copyId + " đã được trả"
+                        + (returned != null ? " ngày " + returned.toLocalDate() : ""));
+            }
+        }
+    }
+
+    /** Cùng quy tắc với bản bộ nhớ: mất thì Mất, hỏng thì Hư hỏng, còn lại về Sẵn sàng. */
+    private static CopyStatus statusAfterReturn(ReturnCondition cond) {
+        return switch (cond) {
+            case LOST -> CopyStatus.LOST;
+            case DAMAGED -> CopyStatus.DAMAGED;
+            case NORMAL -> CopyStatus.AVAILABLE;
+        };
     }
 
     @Override
