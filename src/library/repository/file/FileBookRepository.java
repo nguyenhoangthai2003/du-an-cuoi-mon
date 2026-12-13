@@ -26,23 +26,18 @@ public class FileBookRepository extends FileRepository<Book, String> implements 
     /** Số lượt mượn theo mã đầu sách, dùng khi sắp xếp "Lượt mượn nhiều nhất". Mặc định: 0. */
     private Supplier<Map<String, Long>> loanCounts = () -> Map.of();
 
-    /** Tiêu chí "không lọc gì" khi nơi gọi truyền null. */
-     public static BookCriteria none() {
-            return new BookCriteria(null, null, null, null, null, false, null);
-        }
-
     public FileBookRepository(String path) {
         super(path);
     }
 
-    /** Gắn nguồn đếm lượt mượn (vd. BookStatistics::loanCountsByBook). */
+    /** Gắn nguồn đếm lượt mượn (FileRepositories gắn hàm đếm từ các phiếu mượn). */
     public void setLoanCounts(Supplier<Map<String, Long>> loanCounts) {
         this.loanCounts = loanCounts;
     }
 
     @Override
     public Page<BookView> search(BookCriteria criteria, int page, int size) {
-        BookCriteria c = criteria != null ? criteria : none();
+        BookCriteria c = criteria != null ? criteria : BookCriteria.none();
         BookSort sort = c.sort() != null ? c.sort() : BookSort.TITLE;
         Map<String, Long> counts = loanCounts.get();   // lấy một lần, không tính lại cho từng sách
 
@@ -51,7 +46,7 @@ public class FileBookRepository extends FileRepository<Book, String> implements 
                 .filter(b -> contains(b.getAuthor(), c.author()))
                 .filter(b -> contains(b.getCategory(), c.category()))
                 .filter(b -> c.yearFrom() == null || b.getPublishYear() >= c.yearFrom())
-                .filter(b -> c.yearTo() == null || b.getPublishYear() <= c.yearTo())    
+                .filter(b -> c.yearTo() == null || b.getPublishYear() <= c.yearTo())
                 .filter(b -> !c.availableOnly() || b.availableCount() > 0)
                 .map(b -> new BookView(b.getId(), b.getTitle(), b.getAuthor(), b.getCategory(),
                         b.getPublishYear(), b.getCopies().size(), (int) b.availableCount(),
