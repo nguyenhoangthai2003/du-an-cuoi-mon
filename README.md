@@ -200,3 +200,26 @@ Không bắt đầu Bước 6 khi phần bộ nhớ và phần file chưa chạy
 - [ ] C và D chốt chữ ký phương thức của `Loan` và `LoanDetail`.
 - [x] Interface repository: mỗi interface một file.
 - [ ] Bật bảo vệ nhánh `main` (cần quyền chủ repo).
+
+## 13. Cách chạy
+
+1. Mở **đúng thư mục `thu-vien-muon-tra`** bằng VS Code (không mở thư mục cha), vì chương trình tìm `db.properties` và thư mục `data/` theo thư mục làm việc.
+2. Chạy `src/library/Main.java`. Chương trình hỏi nguồn dữ liệu (NFR-04): **1. File** hoặc **2. SQL Server**.
+
+### Chế độ File
+- Không cần cài thêm. Dữ liệu lưu trong `data/*.dat`.
+- Lần đầu chạy tự nạp dữ liệu mẫu: 10 độc giả, 15 đầu sách (35 bản sao), 15 phiếu mượn.
+- Muốn về lại dữ liệu mẫu: xóa `data\*.dat` rồi chạy lại.
+
+### Chế độ SQL Server
+1. Trong SSMS, mở `sql/01_schema.sql`, chọn CSDL **master**, bấm Execute (xóa và tạo lại CSDL `library_loan`).
+2. Mở `sql/02_sample_data.sql`, bấm Execute (cùng bộ dữ liệu mẫu với chế độ File).
+3. Chép `db.properties.example` thành `db.properties` ở thư mục gốc project, điền `url`, `user`, `password` (không commit file này). Có thể ghi đè bằng `-Ddb.url=...`, `-Ddb.user=...`, `-Ddb.password=...`.
+4. Chạy `Main`, chọn **2**. Nếu không kết nối được, chương trình báo lỗi và quay lại menu chọn nguồn.
+
+### Chuyển dữ liệu từ File sang SQL Server (FR-14)
+`MigrationService.migrateAll(file, db)` chuyển lần lượt độc giả, sách (kèm bản sao), rồi phiếu mượn (thứ tự theo khóa ngoại). Mã đã có ở CSDL thì bị bỏ qua, nên chạy lại nhiều lần không nhân đôi dữ liệu.
+
+### Xử lý sự cố
+- Lỗi `Thiếu cấu hình 'url'`: chưa có `db.properties`, hoặc VS Code đang mở thư mục cha.
+- SSMS báo `Cannot drop database "library_loan" because it is currently in use` khi chạy `01_schema.sql`: đóng các cửa sổ truy vấn đang nối `library_loan`, chọn CSDL **master**, rồi chạy lại.
