@@ -62,6 +62,17 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
         afterChange();                                        // ghi loans.dat
     }
 
+    /**
+     * Sửa phiếu (gia hạn đổi hạn trả và cờ extended, đổi trạng thái...). MemoryRepository.update chỉ thay trong Map
+     * và không gọi afterChange(), nên bản file không ghi lại: tắt mở lại thì hạn trả quay về cũ (TC-03, TC-07).
+     */
+    @Override
+    public boolean update(Loan loan) {
+        boolean updated = super.update(loan);
+        if (updated) afterChange();
+        return updated;
+    }
+
     @Override
     public List<Loan> findByReader(String readerId) {
         return data.values().stream().filter(l -> l.getReaderId().equals(readerId)).collect(Collectors.toList());
