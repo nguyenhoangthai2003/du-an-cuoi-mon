@@ -132,17 +132,28 @@ public class ConsoleUI {
                     3. Số bản sao theo trạng thái (TK-04)
                     4. Top 5 sách được mượn nhiều (TK-01)
                     5. Lượt mượn theo thể loại (TK-05)
+                    6. Xuất danh sách quá hạn ra HTML / CSV (FR-11)
                     0. Quay lại""");
-            choice = Input.integer("Chọn: ", 0, 5);
+            choice = Input.integer("Chọn: ", 0, 6);
             switch (choice) {
                 case 1 -> run(this::showOverdue);
                 case 2 -> run(this::showFineByMonth);
                 case 3 -> run(this::showCopiesByStatus);
                 case 4 -> run(this::showTopBooks);
                 case 5 -> run(this::showLoansByCategory);
+                case 6 -> run(this::exportOverdue);
                 default -> { }
             }
         } while (choice != 0);
+    }
+
+    /** FR-11: ghi overdue.html và overdue.csv vào một thư mục. */
+    private void exportOverdue() throws Exception {
+        String dir = Input.optional("Thư mục lưu file");
+        if (dir == null) dir = "report";
+        var files = reports.exportOverdue(dir + "/overdue.html", dir + "/overdue.csv");
+        System.out.println("Đã xuất:");
+        files.forEach(f -> System.out.println("  " + f.toAbsolutePath()));
     }
 
     private void showOverdue() {
