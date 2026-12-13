@@ -5,6 +5,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -12,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
@@ -20,24 +20,31 @@ import library.model.CopyStatus;
 import library.model.Criteria.LoanCriteria;
 import library.model.Criteria.LoanSummary;
 import library.model.Loan;
+import library.model.LoanDetail;
 import library.model.LoanStatus;
 import library.model.Page;
 import library.model.ReturnCondition;
 import library.repository.LoanRepository;
 
 /**
- * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create bằng transaction (rollback khi lỗi)
- * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy do D; insert, update, deleteById chưa làm.
+ * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create
+ * bằng transaction (rollback khi lỗi) và markOverdue bằng một câu UPDATE có
+ * điều kiện. returnCopy do D; insert, update, deleteById chưa làm.
  *
- * Quy tắc: mọi giá trị người dùng nhập chỉ đi qua dấu ? của PreparedStatement, không nối vào chuỗi SQL.
- * Chỉ ghép vào SQL những đoạn cố định do code này viết (điều kiện WHERE và tên cột lấy từ enum/hằng số).
- * Tên bảng, cột: xem sql/schema-gia-dinh-phan-C.sql, đối chiếu sql/01_schema.sql của B.
+ * Quy tắc: mọi giá trị người dùng nhập chỉ đi qua dấu ? của PreparedStatement,
+ * không nối vào chuỗi SQL. Chỉ ghép vào SQL những đoạn cố định do code này viết
+ * (điều kiện WHERE và tên cột lấy từ enum/hằng số). Tên bảng, cột: xem
+ * sql/schema-gia-dinh-phan-C.sql, đối chiếu sql/01_schema.sql của B.
  */
 public class JdbcLoanRepository implements LoanRepository {
 
-    /** Nguồn kết nối, ví dụ DBConnect::getConnection. Mỗi lần gọi trả một Connection, repository tự đóng. */
+    /**
+     * Nguồn kết nối, ví dụ DBConnect::getConnection. Mỗi lần gọi trả một
+     * Connection, repository tự đóng.
+     */
     @FunctionalInterface
     public interface ConnectionSource {
+
         Connection get() throws SQLException;
     }
 
@@ -52,7 +59,6 @@ public class JdbcLoanRepository implements LoanRepository {
     // =====================================================================
     // GenericRepository (đọc)
     // =====================================================================
-
     @Override
     public List<Loan> findAll() {
         return loadLoans("", List.of());
@@ -72,13 +78,14 @@ public class JdbcLoanRepository implements LoanRepository {
     // =====================================================================
     // LoanRepository (đọc)
     // =====================================================================
-
     @Override
     public List<Loan> findByReader(String readerId) {
         return loadLoans("WHERE l.reader_id = ?", List.of(readerId));
     }
 
-    /** Phiếu của độc giả đang chứa bản sao đó mà chưa trả (return_date IS NULL). */
+    /**
+     * Phiếu của độc giả đang chứa bản sao đó mà chưa trả (return_date IS NULL).
+     */
     @Override
     public Optional<Loan> findByReaderAndCopy(String readerId, String copyId) {
         String sql = "SELECT l.id FROM loan l JOIN loan_detail d ON d.loan_id = l.id "
@@ -92,29 +99,40 @@ public class JdbcLoanRepository implements LoanRepository {
         return exists("SELECT 1 FROM loan WHERE reader_id = ?", List.of(readerId));
     }
 
-    /** Đầu sách (S001) từng xuất hiện trong phiếu nào chưa: nối loan_detail với book_copy. */
+    /**
+     * Đầu sách (S001) từng xuất hiện trong phiếu nào chưa: nối loan_detail với
+     * book_copy.
+     */
     @Override
     public boolean existsByBook(String bookId) {
         return exists("SELECT 1 FROM loan_detail d JOIN book_copy c ON c.id = d.copy_id WHERE c.book_id = ?",
                 List.of(bookId));
     }
 
-    /** Mã phiếu kế tiếp trong ngày, dạng PM20261025-001: số lớn nhất trong ngày cộng 1. */
+    /**
+     * Mã phiếu kế tiếp trong ngày, dạng PM20261025-001: số lớn nhất trong ngày
+     * cộng 1.
+     */
     @Override
     public String nextId(LocalDate date) {
         String prefix = "PM" + DAY.format(date) + "-";
         int max = 0;
         for (String id : queryIds("SELECT id FROM loan WHERE id LIKE ?", List.of(prefix + "%"))) {
             String tail = id.substring(prefix.length());
-            if (tail.matches("\\d+")) max = Math.max(max, Integer.parseInt(tail));
+            if (tail.matches("\\d+")) {
+                max = Math.max(max, Integer.parseInt(tail));
+            }
         }
-        if (max >= 999) throw new IllegalStateException("Đã hết số thứ tự phiếu trong ngày " + date);
+        if (max >= 999) {
+            throw new IllegalStateException("Đã hết số thứ tự phiếu trong ngày " + date);
+        }
         return prefix + String.format("%03d", max + 1);
     }
 
     /**
-     * FR-09: JOIN loan với reader để lấy tên độc giả, gộp loan_detail để đếm sách; lọc theo LoanCriteria,
-     * mới nhất trước, phân trang bằng OFFSET ... FETCH và đếm tổng bằng COUNT(*).
+     * FR-09: JOIN loan với reader để lấy tên độc giả, gộp loan_detail để đếm
+     * sách; lọc theo LoanCriteria, mới nhất trước, phân trang bằng OFFSET ...
+     * FETCH và đếm tổng bằng COUNT(*).
      */
     @Override
     public Page<LoanSummary> search(LoanCriteria criteria, int page, int size) {
@@ -154,7 +172,9 @@ public class JdbcLoanRepository implements LoanRepository {
         return toPage(items, page, size, total);
     }
 
-    /** Điều kiện WHERE chỉ chứa dấu ?, giá trị đưa vào params theo đúng thứ tự. */
+    /**
+     * Điều kiện WHERE chỉ chứa dấu ?, giá trị đưa vào params theo đúng thứ tự.
+     */
     private static String buildWhere(LoanCriteria c, List<Object> params) {
         List<String> parts = new ArrayList<>();
         if (c.readerId() != null) {
@@ -176,7 +196,10 @@ public class JdbcLoanRepository implements LoanRepository {
         return parts.isEmpty() ? "" : "WHERE " + String.join(" AND ", parts);
     }
 
-    /** Tách riêng để nếu Page của A có hàm khởi tạo khác thì chỉ sửa một dòng ở đây. */
+    /**
+     * Tách riêng để nếu Page của A có hàm khởi tạo khác thì chỉ sửa một dòng ở
+     * đây.
+     */
     private static Page<LoanSummary> toPage(List<LoanSummary> items, int page, int size, long total) {
         return new Page<>(items, page, size, total);
     }
@@ -184,12 +207,13 @@ public class JdbcLoanRepository implements LoanRepository {
     // =====================================================================
     // Phần ghi của C (Bước 7): transaction và UPDATE có điều kiện
     // =====================================================================
-
     /**
-     * Lập phiếu trong MỘT transaction (mọi lệnh dùng cùng một Connection): kiểm tra trùng mã và độc giả,
-     * INSERT phiếu, UPDATE từng bản sao CÓ ĐIỀU KIỆN (chỉ khi đang AVAILABLE), batch INSERT chi tiết.
-     * Có bản sao không cập nhật được (0 dòng) thì ROLLBACK toàn bộ: không phiếu, không bản sao nào bị đổi (BR-04).
-     * UPDATE có điều kiện còn chặn trường hợp hai người cùng mượn một bản sao cùng lúc: chỉ một người cập nhật được.
+     * Lập phiếu trong MỘT transaction (mọi lệnh dùng cùng một Connection): kiểm
+     * tra trùng mã và độc giả, INSERT phiếu, UPDATE từng bản sao CÓ ĐIỀU KIỆN
+     * (chỉ khi đang AVAILABLE), batch INSERT chi tiết. Có bản sao không cập
+     * nhật được (0 dòng) thì ROLLBACK toàn bộ: không phiếu, không bản sao nào
+     * bị đổi (BR-04). UPDATE có điều kiện còn chặn trường hợp hai người cùng
+     * mượn một bản sao cùng lúc: chỉ một người cập nhật được.
      */
     @Override
     public void create(Loan loan) throws BusinessException, NotFoundException, DuplicateIdException {
@@ -212,10 +236,12 @@ public class JdbcLoanRepository implements LoanRepository {
 
     private void createInTransaction(Connection c, Loan loan)
             throws SQLException, BusinessException, NotFoundException, DuplicateIdException {
-        if (existsIn(c, "SELECT 1 FROM loan WHERE id = ?", loan.getId()))
+        if (existsIn(c, "SELECT 1 FROM loan WHERE id = ?", loan.getId())) {
             throw new DuplicateIdException("Phiếu mượn", loan.getId());
-        if (!existsIn(c, "SELECT 1 FROM reader WHERE id = ?", loan.getReaderId()))
+        }
+        if (!existsIn(c, "SELECT 1 FROM reader WHERE id = ?", loan.getReaderId())) {
             throw new NotFoundException("Độc giả", loan.getReaderId());
+        }
 
         // 1) INSERT phiếu
         try (PreparedStatement ps = c.prepareStatement(
@@ -237,7 +263,9 @@ public class JdbcLoanRepository implements LoanRepository {
                 ps.setString(3, CopyStatus.AVAILABLE.name());
                 if (ps.executeUpdate() == 0) {
                     Exception why = copyNotBorrowable(c, d.getCopyId());
-                    if (why instanceof NotFoundException nf) throw nf;
+                    if (why instanceof NotFoundException nf) {
+                        throw nf;
+                    }
                     throw (BusinessException) why;
                 }
             }
@@ -255,12 +283,17 @@ public class JdbcLoanRepository implements LoanRepository {
         }
     }
 
-    /** UPDATE ra 0 dòng: phân biệt "không tồn tại" (NotFound) với "không sẵn sàng" (Business), kiểm tra trong cùng transaction. */
+    /**
+     * UPDATE ra 0 dòng: phân biệt "không tồn tại" (NotFound) với "không sẵn
+     * sàng" (Business), kiểm tra trong cùng transaction.
+     */
     private Exception copyNotBorrowable(Connection c, String copyId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT status FROM book_copy WHERE id = ?")) {
             ps.setString(1, copyId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return new NotFoundException("Bản sao", copyId);
+                if (!rs.next()) {
+                    return new NotFoundException("Bản sao", copyId);
+                }
                 String status = rs.getString(1);
                 String label;
                 try {
@@ -291,8 +324,9 @@ public class JdbcLoanRepository implements LoanRepository {
     }
 
     /**
-     * FR-07 bằng MỘT câu UPDATE có điều kiện (không đọc rồi sửa từng phiếu): đang mượn, hạn trả đã qua và
-     * còn ít nhất một dòng chi tiết chưa trả. Một câu lệnh nên tự nó nguyên tử. Trả về số phiếu vừa đổi.
+     * FR-07 bằng MỘT câu UPDATE có điều kiện (không đọc rồi sửa từng phiếu):
+     * đang mượn, hạn trả đã qua và còn ít nhất một dòng chi tiết chưa trả. Một
+     * câu lệnh nên tự nó nguyên tử. Trả về số phiếu vừa đổi.
      */
     @Override
     public int markOverdue(LocalDate today) {
@@ -314,9 +348,92 @@ public class JdbcLoanRepository implements LoanRepository {
         throw new UnsupportedOperationException("returnCopy: D làm ở Bước 7 (transaction, UPDATE có điều kiện return_date IS NULL)");
     }
 
+    /**
+     * Chép NGUYÊN phiếu vào CSDL cho MigrationService (FR-14): phiếu cùng các
+     * dòng chi tiết như đang có, kể cả ngày trả, tình trạng và tiền phạt. KHÔNG
+     * kiểm tra luật mượn và KHÔNG đổi trạng thái bản sao (khác create). Làm
+     * trong một transaction: lỗi thì không phiếu nào được ghi dở. Đã có phiếu
+     * trùng mã thì ném IllegalStateException; MigrationService nên kiểm tra
+     * existsById trước để bỏ qua. Độc giả và bản sao phải có sẵn trong CSDL
+     * (chuyển độc giả và sách trước phiếu), nếu không khóa ngoại báo lỗi.
+     */
     @Override
-    public void insert(Loan entity) {
-        throw new UnsupportedOperationException("insert: chưa làm (dùng create)");
+    public void insert(Loan loan) {
+        try (Connection c = connections.get()) {
+            c.setAutoCommit(false);
+            try {
+                if (existsIn(c, "SELECT 1 FROM loan WHERE id = ?", loan.getId())) {
+                    throw new IllegalStateException("Phiếu " + loan.getId() + " đã tồn tại trong CSDL");
+                }
+                insertLoanRow(c, loan);
+                insertDetailRows(c, loan);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                rollback(c);
+                if (e instanceof SQLException se) {
+                    throw dataError("Không chép được phiếu " + loan.getId(), se);
+                }
+                throw (RuntimeException) e;
+            }
+        } catch (SQLException e) {
+            throw dataError("Không mở hoặc đóng được kết nối khi chép phiếu", e);
+        }
+    }
+
+    private static void insertLoanRow(Connection c, Loan loan) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO loan (id, reader_id, borrow_date, due_date, status, extended) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, loan.getId());
+            ps.setString(2, loan.getReaderId());
+            ps.setDate(3, Date.valueOf(loan.getBorrowDate()));
+            ps.setDate(4, Date.valueOf(loan.getDueDate()));
+            ps.setString(5, loan.getStatus().name());
+            ps.setBoolean(6, loan.isExtended());
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Batch INSERT chi tiết đủ cả return_date (NULL = chưa trả),
+     * return_condition và fine.
+     */
+    private static void insertDetailRows(Connection c, Loan loan) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO loan_detail (loan_id, copy_id, return_date, return_condition, fine) VALUES (?, ?, ?, ?, ?)")) {
+            for (var d : loan.getDetails()) {
+                ps.setString(1, loan.getId());
+                ps.setString(2, d.getCopyId());
+                if (d.getReturnDate() == null) {
+                    ps.setNull(3, Types.DATE); 
+                }else {
+                    ps.setDate(3, Date.valueOf(d.getReturnDate()));
+                }
+                String condition = conditionName(d);
+                if (condition == null) {
+                    ps.setNull(4, Types.VARCHAR); 
+                }else {
+                    ps.setString(4, condition);
+                }
+                ps.setDouble(5, d.getFine());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /**
+     * Tên tình trạng khi trả (dạng NORMAL, DAMAGED, LOST), hoặc null nếu chưa
+     * trả.
+     */
+    private static String conditionName(LoanDetail d) {
+        Object condition = d.getCondition();
+        if (condition == null) {
+            return null;
+        }
+        if (condition instanceof Enum<?> e) {
+            return e.name();   // ReturnCondition: lưu tên enum, không lưu nhãn tiếng Việt
+
+                }return condition.toString();                           // trường hợp getCondition() trả về chuỗi
     }
 
     @Override
@@ -332,8 +449,10 @@ public class JdbcLoanRepository implements LoanRepository {
     // =====================================================================
     // Tiện ích truy vấn
     // =====================================================================
-
-    /** Đọc các phiếu thỏa điều kiện kèm đầy đủ chi tiết; chi tiết lấy bằng MỘT câu IN, không truy vấn lặp từng phiếu. */
+    /**
+     * Đọc các phiếu thỏa điều kiện kèm đầy đủ chi tiết; chi tiết lấy bằng MỘT
+     * câu IN, không truy vấn lặp từng phiếu.
+     */
     private List<Loan> loadLoans(String where, List<Object> params) {
         String sql = "SELECT l.id, l.reader_id, l.borrow_date, l.due_date, l.status, l.extended "
                 + "FROM loan l " + where + " ORDER BY l.borrow_date, l.id";
@@ -343,21 +462,25 @@ public class JdbcLoanRepository implements LoanRepository {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     heads.add(new Object[]{rs.getString("id"), rs.getString("reader_id"),
-                            rs.getDate("borrow_date").toLocalDate(), rs.getDate("due_date").toLocalDate(),
-                            LoanStatus.valueOf(rs.getString("status")), rs.getBoolean("extended")});
+                        rs.getDate("borrow_date").toLocalDate(), rs.getDate("due_date").toLocalDate(),
+                        LoanStatus.valueOf(rs.getString("status")), rs.getBoolean("extended")});
                 }
             }
         } catch (SQLException e) {
             throw dataError("Không đọc được phiếu mượn", e);
         }
-        if (heads.isEmpty()) return new ArrayList<>();
+        if (heads.isEmpty()) {
+            return new ArrayList<>();
+        }
 
         Map<String, List<Object[]>> details = loadDetails(heads);
         List<Loan> loans = new ArrayList<>();
         for (Object[] h : heads) {
             String id = (String) h[0];
             List<Object[]> rows = details.getOrDefault(id, List.of());
-            if (rows.isEmpty()) throw new IllegalStateException("Phiếu " + id + " không có dòng chi tiết nào");
+            if (rows.isEmpty()) {
+                throw new IllegalStateException("Phiếu " + id + " không có dòng chi tiết nào");
+            }
             List<String> copyIds = rows.stream().map(r -> (String) r[0]).toList();
             Loan loan = new Loan(id, (String) h[1], (LocalDate) h[2], (LocalDate) h[3], copyIds);
             loan.setStatus((LoanStatus) h[4]);
@@ -374,7 +497,10 @@ public class JdbcLoanRepository implements LoanRepository {
         return loans;
     }
 
-    /** loan_id -> các dòng {copy_id, return_date (có thể null), return_condition (có thể null), fine}. */
+    /**
+     * loan_id -> các dòng {copy_id, return_date (có thể null), return_condition
+     * (có thể null), fine}.
+     */
     private Map<String, List<Object[]>> loadDetails(List<Object[]> heads) {
         String marks = String.join(", ", heads.stream().map(h -> "?").toList());
         String sql = "SELECT loan_id, copy_id, return_date, return_condition, fine FROM loan_detail "
@@ -382,13 +508,15 @@ public class JdbcLoanRepository implements LoanRepository {
         Map<String, List<Object[]>> map = new LinkedHashMap<>();
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             int i = 1;
-            for (Object[] h : heads) ps.setString(i++, (String) h[0]);
+            for (Object[] h : heads) {
+                ps.setString(i++, (String) h[0]);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date rd = rs.getDate("return_date");        // getDate trả null khi cột NULL
                     map.computeIfAbsent(rs.getString("loan_id"), k -> new ArrayList<>())
                             .add(new Object[]{rs.getString("copy_id"), rd == null ? null : rd.toLocalDate(),
-                                    rs.getString("return_condition"), rs.getDouble("fine")});
+                        rs.getString("return_condition"), rs.getDouble("fine")});
                 }
             }
         } catch (SQLException e) {
@@ -425,7 +553,9 @@ public class JdbcLoanRepository implements LoanRepository {
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             bind(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) ids.add(rs.getString(1));
+                while (rs.next()) {
+                    ids.add(rs.getString(1));
+                }
             }
         } catch (SQLException e) {
             throw dataError("Không đọc được mã phiếu mượn", e);
@@ -436,13 +566,20 @@ public class JdbcLoanRepository implements LoanRepository {
     private static void bind(PreparedStatement ps, List<Object> params) throws SQLException {
         int i = 1;
         for (Object p : params) {
-            if (p instanceof LocalDate d) ps.setDate(i++, Date.valueOf(d));
-            else if (p instanceof Integer n) ps.setInt(i++, n);
-            else ps.setString(i++, (String) p);
+            if (p instanceof LocalDate d) {
+                ps.setDate(i++, Date.valueOf(d)); 
+            }else if (p instanceof Integer n) {
+                ps.setInt(i++, n); 
+            }else {
+                ps.setString(i++, (String) p);
+            }
         }
     }
 
-    /** Đổi sang DataAccessException của B khi biết chữ ký constructor (hiện dùng IllegalStateException cho chắc biên dịch). */
+    /**
+     * Đổi sang DataAccessException của B khi biết chữ ký constructor (hiện dùng
+     * IllegalStateException cho chắc biên dịch).
+     */
     private static RuntimeException dataError(String message, SQLException e) {
         return new IllegalStateException(message + ": " + e.getMessage(), e);
     }

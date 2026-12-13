@@ -2,18 +2,21 @@ package library.repository;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
-
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
+import library.model.Book;
 import library.model.BookCopy;
 import library.model.CopyStatus;
-import library.model.Loan;
 import library.model.Criteria.LoanCriteria;
 import library.model.Criteria.LoanSummary;
+import library.model.Loan;
 import library.model.LoanDetail;
 import library.model.LoanStatus;
 import library.model.Page;
@@ -50,9 +53,13 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
                         + copy.getStatus().getLabel() + ")");
             copies.add(copy);
         }
-        copies.forEach(c -> c.setStatus(CopyStatus.BORROWED));   // tới đây mới đổi dữ liệu
+        Map<String, Book> owners = ownersOf(copies);          // tìm đủ đầu sách TRƯỚC khi đổi dữ liệu
+
+        // Hợp lệ hết mới đổi dữ liệu
+        copies.forEach(c -> c.setStatus(CopyStatus.BORROWED));
+        saveBooks(owners.values());                           // ghi kho sách trước (books.dat), rồi mới ghi phiếu
         data.put(loan.getId(), loan);
-        afterChange();
+        afterChange();                                        // ghi loans.dat
     }
 
     @Override
@@ -64,7 +71,7 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
     @Override
     public Optional<Loan> findByReaderAndCopy(String readerId, String copyId) {
         return data.values().stream()
-.filter(l -> l.getReaderId().equals(readerId))
+                .filter(l -> l.getReaderId().equals(readerId))
                 .filter(l -> l.detail(copyId).map(d -> !d.isReturned()).orElse(false))
                 .findFirst();
     }
@@ -106,11 +113,39 @@ public class MemoryLoanRepository extends MemoryRepository<Loan, String> impleme
         if (detail.isReturned())
             throw new BusinessException("Bản sao " + copyId + " đã được trả ngày " + detail.getReturnDate());
         BookCopy copy = books.findCopy(copyId).orElseThrow(() -> new NotFoundException("Bản sao", copyId));
+        Map<String, Book> owners = ownersOf(List.of(copy));   // tìm đầu sách TRƯỚC khi đổi dữ liệu
 
-        detail.markReturned(date, cond, (double) fine);   // (double) chạy được với LoanDetail nhận int, long hoặc double
+        detail.markReturned(date, cond, (int) fine);
         copy.setStatus(statusAfterReturn(cond));
+        saveBooks(owners.values());                           // ghi kho sách (books.dat) khi bản sao đổi trạng thái
         if (loan.notReturnedCount() == 0) loan.setStatus(LoanStatus.RETURNED);
-        afterChange();
+        afterChange();                                        // ghi loans.dat
+    }
+
+    /**
+     * Bản sao nằm bên trong đầu sách, nên đổi trạng thái bản sao là sửa đầu sách. Với bản file, trạng thái
+     * này chỉ được ghi ra books.dat khi gọi books.update(đầu sách chứa nó); không gọi thì tắt mở lại sẽ mất (FR-12).
+     */
+    private Map<String, Book> ownersOf(Collection<BookCopy> copies) throws NotFoundException {
+        Map<String, Book> owners = new LinkedHashMap<>();
+        for (BookCopy c : copies) {
+            String bookId = bookIdOf(c.getId());
+            if (!owners.containsKey(bookId))
+                owners.put(bookId, books.findById(bookId).orElseThrow(() -> new NotFoundException("Đầu sách", bookId)));
+        }
+        return owners;
+    }
+
+    private void saveBooks(Collection<Book> owners) {
+        for (Book b : owners) {
+            if (!books.update(b)) throw new IllegalStateException("Không ghi lại được đầu sách " + b.getId());
+        }
+    }
+
+    /** Mã đầu sách của một bản sao: S001-01 -> S001. Nếu BookCopy có getBookId() thì dùng thay cho hàm này. */
+    private static String bookIdOf(String copyId) {
+        int dash = copyId.lastIndexOf('-');
+        return dash < 0 ? copyId : copyId.substring(0, dash);
     }
 
     /** Trạng thái bản sao sau khi trả. Đối chiếu tên hằng số ReturnCondition/CopyStatus thật của nhóm. */
