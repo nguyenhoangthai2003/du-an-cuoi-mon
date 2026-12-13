@@ -97,8 +97,15 @@ public class BookService {
         if (copy.getStatus() == CopyStatus.BORROWED || status == CopyStatus.BORROWED) {
             throw new BusinessException("Trạng thái \"Đang mượn\" chỉ đổi qua nghiệp vụ mượn - trả!");
         }
-        copy.setStatus(status);
-        books.update(getBook(copy.getBookId()));   // để bản file ghi xuống đĩa
+        // Sửa trên chính bản sao nằm trong đầu sách sẽ được update: bản JDBC đọc ra đối tượng mới
+        // mỗi lần, nên đổi trên `copy` ở trên thì update không thấy.
+        Book book = getBook(copy.getBookId());
+        book.getCopies().stream()
+                .filter(c -> c.getId().equals(copyId))
+                .findFirst()
+                .orElseThrow(() -> new NotFoundException("bản sao", copyId))
+                .setStatus(status);
+        books.update(book);   // bản file ghi books.dat, bản JDBC UPDATE book_copy
     }
 
     // FR-08
