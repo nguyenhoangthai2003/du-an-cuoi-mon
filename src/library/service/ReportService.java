@@ -1,5 +1,13 @@
 package library.service;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.stream.Stream;
 import java.util.function.Function;
 import java.util.Comparator;
@@ -147,5 +155,102 @@ public class ReportService {
                 .flatMap(l -> l.getDetails().stream())
                 .map(d -> d.getCopyId().substring(0, d.getCopyId().lastIndexOf('-')))
                 .filter(byId::containsKey);
+    }
+
+    // ---------------------------------------------------------------- FR-11
+
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final Locale VN = Locale.forLanguageTag("vi-VN");
+
+    /**
+     * FR-11: xuất danh sách quá hạn (TK-02) ra HTML và / hoặc CSV. Đường dẫn null thì bỏ qua file đó.
+     *
+     * @return các file đã ghi
+     */
+    public List<Path> exportOverdue(String htmlPath, String csvPath) throws IOException {
+        List<OverdueItem> items = overdue();
+        List<Path> written = new ArrayList<>();
+        if (htmlPath != null) {
+            written.add(writeHtml(Path.of(htmlPath), items));
+        }
+        if (csvPath != null) {
+            written.add(writeCsv(Path.of(csvPath), items));
+        }
+        return written;
+    }
+
+    /**
+     * CSV bằng BufferedWriter, UTF-8 có BOM để Excel đọc đúng tiếng Việt.
+     * Dòng sep=, đầu file giúp Excel tách cột bằng dấu phẩy dù máy đặt dấu phân cách là dấu chấm phẩy;
+     * số điện thoại ghi dạng ="..." để Excel không làm mất số 0 ở đầu.
+     */
+    Path writeCsv(Path file, List<OverdueItem> items) throws IOException {
+        createParent(file);
+        try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            out.write('\uFEFF');
+            out.write("sep=,");
+            out.newLine();
+            out.write("Mã độc giả,Tên,SĐT,Mã phiếu,Hạn trả,Số ngày trễ,Tiền phạt tạm tính");
+            out.newLine();
+            for (OverdueItem i : items) {
+                out.write(String.join(",",
+                        csv(i.readerId()), csv(i.readerName()), csv("=\"" + i.phone() + "\""),
+                        csv(i.loanId()), csv(i.dueDate().format(DAY)),
+                        String.valueOf(i.daysLate()), String.valueOf((long) i.fine())));
+                out.newLine();
+            }
+        }
+        return file;
+    }
+
+    /** Một ô CSV: bọc trong dấu ngoặc kép và nhân đôi dấu ngoặc kép bên trong. */
+    private static String csv(String v) {
+        return "\"" + v.replace("\"", "\"\"") + "\"";
+    }
+
+    /** HTML bằng Text Block + formatted(). */
+    Path writeHtml(Path file, List<OverdueItem> items) throws IOException {
+        createParent(file);
+        String rows = items.isEmpty()
+                ? "<tr><td colspan=\"7\">Không có độc giả nào quá hạn.</td></tr>"
+                : items.stream().map(i -> "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td></tr>"
+                        .formatted(html(i.readerId()), html(i.readerName()), html(i.phone()), html(i.loanId()),
+                                i.dueDate().format(DAY), i.daysLate(), String.format(VN, "%,.0f đ", i.fine())))
+                  .collect(Collectors.joining("\n"));
+        String page = """
+                <!DOCTYPE html>
+                <html lang="vi">
+                <head>
+                <meta charset="UTF-8">
+                <title>Danh sách quá hạn</title>
+                <style>
+                  body { font-family: sans-serif; margin: 2rem; }
+                  table { border-collapse: collapse; width: 100%%; }
+                  th, td { border: 1px solid #999; padding: 6px 10px; text-align: left; }
+                  th { background: #eee; }
+                </style>
+                </head>
+                <body>
+                <h1>Danh sách độc giả quá hạn</h1>
+                <p>Ngày lập: %s. Tổng: %d phiếu.</p>
+                <table>
+                <tr><th>Mã độc giả</th><th>Tên</th><th>SĐT</th><th>Mã phiếu</th><th>Hạn trả</th><th>Số ngày trễ</th><th>Phạt tạm tính</th></tr>
+                %s
+                </table>
+                </body>
+                </html>
+                """.formatted(LocalDate.now().format(DAY), items.size(), rows);
+        Files.writeString(file, page, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static String html(String v) {
+        return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    private static void createParent(Path file) throws IOException {
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
+        }
     }
 }
