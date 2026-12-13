@@ -21,10 +21,10 @@ src/library/
 │                 CopyStatus, LoanStatus, ReaderType, ReturnCondition
 ├── exception/    BusinessException, DataAccessException, DuplicateIdException, NotFoundException
 ├── repository/   GenericRepository, Repositories (các interface)
-│   ├── file/     FileRepository, FileReaderRepository, FileBookRepository, FileLoanRepository
-│   └── jdbc/     DBConnect, JdbcRepository, SqlFilter, JdbcReaderRepository, ...
+│   ├── file/     FileRepository, FileReaderRepository, FileBookRepository, FileLoanRepository, FileRepositories
+│   └── jdbc/     DBConnect, JdbcRepository, SqlFilter, JdbcReaderRepository, JdbcRepositories, ...
 ├── service/      BookService, LoanService, ReportService, MigrationService, SampleData
-├── ui/           ConsoleUI, Input
+├── ui/           ConsoleUI, Input, SourceMenu
 └── annotation/   Author
 data/             file .dat (không commit)
 sql/              01_schema.sql, 02_sample_data.sql
@@ -163,7 +163,7 @@ Service: `BookService` (sách, bản sao, độc giả), `LoanService` (mượn,
 | Thành viên | Vai trò | Nhận trọn gói |
 |---|---|---|
 | A | Sách, bản sao, tìm kiếm | `Book`, `BookCopy`, phần sách của `BookService`, `BookCriteria`, `BookView`, `BookSort`, `Page`, `FileBookRepository`, `JdbcBookRepository` |
-| B | Độc giả và hạ tầng dùng chung (điều phối kỹ thuật) | `Identifiable`, 4 enum, 4 exception, `GenericRepository` và các interface repository, `Input`, `Reader`, `ReaderType`, `FileRepository`, `DBConnect`, `JdbcRepository`, `SqlFilter`, script SQL và dữ liệu mẫu, `Main`, `SampleData`, `MigrationService` |
+| B | Độc giả và hạ tầng dùng chung (điều phối kỹ thuật) | `Identifiable`, 4 enum, 4 exception, `GenericRepository` và các interface repository, `Input`, `Reader`, `ReaderType`, `FileRepository`, `FileReaderRepository`, `FileRepositories`, `JdbcReaderRepository`, `JdbcRepositories`, `SourceMenu`, `DBConnect`, `JdbcRepository`, `SqlFilter`, script SQL và dữ liệu mẫu, `Main`, `SampleData`, `MigrationService` |
 | C | Mượn sách, gia hạn, quá hạn | `Loan`, `LoanStatus`, `LoanService` (borrow, extend, markOverdue, borrowingCount), `FileLoanRepository` và `JdbcLoanRepository` (create, markOverdue, search, nextId), `LoanCriteria`, `LoanSummary` |
 | D | Trả sách, tiền phạt, báo cáo, giao diện | `LoanDetail`, `ReturnCondition`, `FinePolicy`, `ReturnLine`, `returnBooks` và biên lai, `returnCopy` ở hai repository, `ReportService`, `ConsoleUI`, `@Author` |
 
