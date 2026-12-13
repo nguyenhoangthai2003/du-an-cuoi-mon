@@ -115,4 +115,12 @@ public record LoanSummary(String id, String readerName, LocalDate borrowDate, Lo
                 loan.getStatus(), loan.getDetails().size(), loan.notReturnedCount(), loan.totalFine());
     }
 }
+
+    /** TK-01: một đầu sách và số lượt được mượn. */
+    public record BookLoanCount(String bookId, String title, long loans) {
+    }
+
+    /** TK-05: một thể loại và số lượt được mượn. */
+    public record CategoryLoanCount(String category, long loans) {
+    }
 }

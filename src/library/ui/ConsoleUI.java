@@ -130,12 +130,16 @@ public class ConsoleUI {
                     1. Độc giả đang quá hạn (TK-02)
                     2. Tiền phạt theo tháng (TK-03)
                     3. Số bản sao theo trạng thái (TK-04)
+                    4. Top 5 sách được mượn nhiều (TK-01)
+                    5. Lượt mượn theo thể loại (TK-05)
                     0. Quay lại""");
-            choice = Input.integer("Chọn: ", 0, 3);
+            choice = Input.integer("Chọn: ", 0, 5);
             switch (choice) {
                 case 1 -> run(this::showOverdue);
                 case 2 -> run(this::showFineByMonth);
                 case 3 -> run(this::showCopiesByStatus);
+                case 4 -> run(this::showTopBooks);
+                case 5 -> run(this::showLoansByCategory);
                 default -> { }
             }
         } while (choice != 0);
@@ -171,6 +175,24 @@ public class ConsoleUI {
     private void showCopiesByStatus() {
         reports.copiesByStatus().forEach((status, count) ->
                 System.out.printf("%-12s: %d%n", status.getLabel(), count));
+    }
+
+    private void showTopBooks() {
+        var top = reports.topBooks(5);
+        if (top.isEmpty()) {
+            System.out.println("Chưa có lượt mượn nào.");
+            return;
+        }
+        top.forEach(b -> System.out.printf("%-5s %-35s %d lượt%n", b.bookId(), b.title(), b.loans()));
+    }
+
+    private void showLoansByCategory() {
+        var rows = reports.loansByCategory();
+        if (rows.isEmpty()) {
+            System.out.println("Chưa có lượt mượn nào.");
+            return;
+        }
+        rows.forEach(c -> System.out.printf("%-20s %d lượt%n", c.category(), c.loans()));
     }
 
     /**

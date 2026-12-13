@@ -1,5 +1,11 @@
 package library.service;
 
+import java.util.stream.Stream;
+import java.util.function.Function;
+import java.util.Comparator;
+import library.model.Criteria.CategoryLoanCount;
+import library.model.Criteria.BookLoanCount;
+import library.model.Book;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
@@ -100,5 +106,46 @@ public class ReportService {
             result.putIfAbsent(s, 0L);
         }
         return result;
+    }
+
+    // ---------------------------------------------------------------- TK-01 (A)
+
+    /** TK-01: top n đầu sách được mượn nhiều nhất (tính cả sách đã trả); bằng nhau thì mã nhỏ trước. */
+    public List<BookLoanCount> topBooks(int n) {
+        Map<String, Book> byId = booksById();
+        return borrowedBookIds(byId)
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
+                .entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(n)
+                .map(e -> new BookLoanCount(e.getKey(), byId.get(e.getKey()).getTitle(), e.getValue()))
+                .toList();
+    }
+
+    // ---------------------------------------------------------------- TK-05 (A)
+
+    /** TK-05: lượt mượn theo thể loại, giảm dần; dòng đầu là thể loại được mượn nhiều nhất. */
+    public List<CategoryLoanCount> loansByCategory() {
+        Map<String, Book> byId = booksById();
+        return borrowedBookIds(byId)
+                .collect(Collectors.groupingBy(id -> byId.get(id).getCategory(), Collectors.counting()))
+                .entrySet().stream()
+                .map(e -> new CategoryLoanCount(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparingLong(CategoryLoanCount::loans).reversed()
+                        .thenComparing(CategoryLoanCount::category))
+                .toList();
+    }
+
+    private Map<String, Book> booksById() {
+        return books.findAll().stream().collect(Collectors.toMap(Book::getId, Function.identity()));
+    }
+
+    /** Mỗi bản sao trong một phiếu là một lượt: trả về mã đầu sách (S001-01 -> S001), bỏ sách không còn. */
+    private Stream<String> borrowedBookIds(Map<String, Book> byId) {
+        return loans.findAll().stream()
+                .flatMap(l -> l.getDetails().stream())
+                .map(d -> d.getCopyId().substring(0, d.getCopyId().lastIndexOf('-')))
+                .filter(byId::containsKey);
     }
 }

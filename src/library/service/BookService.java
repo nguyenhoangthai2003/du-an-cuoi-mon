@@ -12,6 +12,7 @@ import library.model.Criteria.BookCriteria;
 import library.model.Criteria.BookView;
 import library.model.Page;
 import library.repository.BookRepository;
+import library.repository.LoanRepository;
 
 /**
  * Nghiệp vụ đầu sách và bản sao (FR-01, FR-02, FR-08). Phần độc giả do ReaderService (B) lo.
@@ -21,8 +22,11 @@ public class BookService {
 
     private final BookRepository books;
 
-    public BookService(BookRepository books) {
+    private final LoanRepository loans; // chỉ dùng để kiểm tra trước khi xóa
+
+    public BookService(BookRepository books, LoanRepository loans) {
         this.books = books;
+        this.loans = loans;
     }
 
     public Book getBook(String id) throws NotFoundException {
@@ -61,7 +65,7 @@ public class BookService {
     }
 
     // BR-09: không xóa đầu sách đang có bản sao được mượn.
-    // TODO: khi C có LoanRepository.existsByBook(id), chặn thêm cả sách đã có lịch sử mượn.
+    // Sách đã từng được mượn cũng không xóa, để phiếu cũ và thống kê không mất thông tin.
     public void deleteBook(String id) throws NotFoundException, BusinessException {
         Book b = getBook(id);
         long borrowed = b.getCopies().stream()
@@ -70,6 +74,9 @@ public class BookService {
         if (borrowed > 0) {
             throw new BusinessException("Đầu sách " + id + " đang có " + borrowed
                     + " bản sao được mượn, không thể xóa!");
+        }
+        if (loans.existsByBook(id)) {
+            throw new BusinessException("Đầu sách " + id + " đã có lịch sử mượn, không thể xóa!");
         }
         books.deleteById(id);
     }
