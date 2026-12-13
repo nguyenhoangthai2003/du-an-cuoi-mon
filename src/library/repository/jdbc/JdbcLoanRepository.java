@@ -29,14 +29,8 @@ import library.model.ReturnCondition;
 import library.repository.LoanRepository;
 
 /**
-<<<<<<< HEAD
- * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create
- * bằng transaction (rollback khi lỗi) và markOverdue bằng một câu UPDATE có
- * điều kiện. returnCopy do D; insert, update, deleteById chưa làm.
-=======
  * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create bằng transaction (rollback khi lỗi)
  * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy (D) cũng bằng transaction; insert, update, deleteById chưa làm.
->>>>>>> e7ee4b363fc08a171ca4d9b1f67a8a4cf1469d2f
  *
  * Quy tắc: mọi giá trị người dùng nhập chỉ đi qua dấu ? của PreparedStatement,
  * không nối vào chuỗi SQL. Chỉ ghép vào SQL những đoạn cố định do code này viết
@@ -543,9 +537,23 @@ public class JdbcLoanRepository implements LoanRepository {
                 }return condition.toString();                           // trường hợp getCondition() trả về chuỗi
     }
 
+    /**
+     * Sửa đầu phiếu bằng MỘT câu UPDATE: hạn trả, cờ đã gia hạn và trạng thái (gia hạn FR-06 đổi due_date và extended;
+     * đánh dấu quá hạn hoặc trả hết đổi status). Không đụng tới dòng chi tiết (trả sách là returnCopy của D).
+     * Trả về true nếu có phiếu được sửa, false nếu không có phiếu mang mã đó.
+     */
     @Override
-    public boolean update(Loan entity) {
-        throw new UnsupportedOperationException("update: chưa làm");
+    public boolean update(Loan loan) {
+        String sql = "UPDATE loan SET due_date = ?, extended = ?, status = ? WHERE id = ?";
+        try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(loan.getDueDate()));
+            ps.setBoolean(2, loan.isExtended());
+            ps.setString(3, loan.getStatus().name());   
+            ps.setString(4, loan.getId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw dataError("Không sửa được phiếu " + loan.getId(), e);
+        }
     }
 
     @Override
