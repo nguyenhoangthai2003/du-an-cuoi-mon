@@ -127,3 +127,31 @@ classDiagram
     ReaderService --> ReaderRepository
     ReaderMenu --> ReaderService
 ```
+
+## Chọn nguồn dữ liệu và chuyển dữ liệu (vai B)
+
+```mermaid
+classDiagram
+    direction LR
+    class Repositories {
+        <<interface>>
+        +books() BookRepository
+        +readers() ReaderRepository
+        +loans() LoanRepository
+    }
+    class FileRepositories
+    class JdbcRepositories
+    class SourceMenu {
+        +choose() Repositories
+    }
+    class MigrationService {
+        +migrate(from, to) Result
+        +migrateAll(Repositories, Repositories) Summary
+    }
+    class Main
+    Repositories <|.. FileRepositories
+    Repositories <|.. JdbcRepositories
+    SourceMenu ..> Repositories
+    MigrationService ..> Repositories
+    Main ..> SourceMenu
+```
