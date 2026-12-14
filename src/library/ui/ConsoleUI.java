@@ -6,12 +6,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import library.annotation.Author;
 import library.model.Loan;
 import library.model.LoanDetail;
 import library.model.Page;
 import library.model.ReturnCondition;
 import library.model.ReturnLine;
+import library.service.BookService;
 import library.service.LoanService;
+import library.service.LoanStats;
+import library.service.MigrationService;
+import library.service.ReaderService;
 import library.service.ReportService;
 
 /**
@@ -64,18 +69,39 @@ public class ConsoleUI {
                     3. Mượn sách
                     4. Trả sách
                     5. Báo cáo, thống kê
+                    6. Người phụ trách (@Author)
                     0. Thoát""");
-            choice = Input.integer("Chọn: ", 0, 5);
+            choice = Input.integer("Chọn: ", 0, 6);
             switch (choice) {
                 case 1 -> run(bookMenu::run);
                 case 2 -> run(readerMenu::run);
                 case 3 -> run(loanMenu::show);
                 case 4 -> run(this::returnMenu);
                 case 5 -> reportMenu();
+                case 6 -> printAuthors();
                 default -> { }   // 0: thoát vòng lặp
             }
         } while (choice != 0);
         System.out.println("Tạm biệt!");
+    }
+
+    /** Các lớp service có gắn @Author, đọc lúc chạy bằng Reflection. */
+    private static final List<Class<?>> SERVICES = List.of(BookService.class, ReaderService.class,
+            LoanService.class, LoanStats.class, ReportService.class, MigrationService.class);
+
+    /** In người phụ trách của từng service; getAnnotationsByType cho ra cả khi một lớp có nhiều @Author. */
+    void printAuthors() {
+        System.out.println("===== NGƯỜI PHỤ TRÁCH =====");
+        for (Class<?> service : SERVICES) {
+            System.out.println(service.getSimpleName() + ":");
+            Author[] authors = service.getAnnotationsByType(Author.class);
+            if (authors.length == 0) {
+                System.out.println("  (chưa ghi @Author)");
+            }
+            for (Author a : authors) {
+                System.out.printf("  - %s: %s%n", a.name(), a.task());
+            }
+        }
     }
 
     /** FR-05: trả cả phiếu hoặc từng cuốn, chọn tình trạng, in biên lai. */

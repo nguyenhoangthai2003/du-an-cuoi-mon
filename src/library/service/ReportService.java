@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.stream.Stream;
 import java.util.function.Function;
 import java.util.Comparator;
+import library.annotation.Author;
 import library.model.Criteria.CategoryLoanCount;
 import library.model.Criteria.BookLoanCount;
 import library.model.Book;
@@ -38,6 +39,8 @@ import library.repository.ReaderRepository;
  * Thống kê và báo cáo (FR-10, FR-11). D chủ trì; A (TK-01, TK-05) và C (TK-06, TK-07) bổ sung hàm của mình.
  * Viết bằng Stream, kết quả là record. Chỉ đọc dữ liệu qua interface repository, không chứa SQL hay đọc file.
  */
+@Author(name = "T.Long", task = "Chủ trì thống kê, TK-02, TK-03, TK-04, xuất danh sách quá hạn (FR-10, FR-11)")
+@Author(name = "Thái", task = "TK-01, TK-05")
 public class ReportService {
 
     /** Một độc giả đang có phiếu quá hạn (TK-02, dùng cho FR-11). */

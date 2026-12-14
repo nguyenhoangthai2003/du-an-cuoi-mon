@@ -1,11 +1,13 @@
 package library.service;
 
+import library.annotation.Author;
 import library.model.Identifiable;
 import library.repository.GenericRepository;
 import library.repository.Repositories;
 
 // FR-14: chuyển dữ liệu từ nguồn (file) sang đích (SQL Server).
 // Mã đã có ở đích thì BỎ QUA, nên chạy lại bao nhiêu lần cũng không nhân đôi dữ liệu.
+@Author(name = "Hiếu", task = "Chuyển dữ liệu từ file vào CSDL (FR-14)")
 public class MigrationService {
 
     // Kết quả một lần chuyển: số bản ghi thêm mới và số bản ghi bị bỏ qua vì trùng mã

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import library.annotation.Author;
 import library.model.Book;
 import library.model.Loan;
 import library.model.Reader;
@@ -19,6 +20,7 @@ import library.model.ReaderType;
  * Quy ước "lượt mượn": mỗi bản sao được mượn trong một phiếu là một lượt (một dòng chi tiết). Phiếu mượn
  * 2 cuốn là 2 lượt. Muốn đếm theo phiếu thì chỉ cần sửa hàm borrowings(...) ở dưới.
  */
+@Author(name = "M.Long", task = "TK-06, TK-07")
 public final class LoanStats {
     private LoanStats() {
     }

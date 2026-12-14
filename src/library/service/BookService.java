@@ -2,6 +2,7 @@ package library.service;
 
 import java.util.List;
 
+import library.annotation.Author;
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
@@ -17,6 +18,7 @@ import library.repository.LoanRepository;
 /**
  * Nghiệp vụ đầu sách và bản sao (FR-01, FR-02, FR-08). Phần độc giả do ReaderService (B) lo.
  */
+@Author(name = "Thái", task = "Sách, bản sao, tìm kiếm (FR-01, FR-02, FR-08)")
 public class BookService {
     private static final int MAX_COPIES_PER_TIME = 50;
 
