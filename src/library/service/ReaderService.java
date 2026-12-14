@@ -2,6 +2,7 @@ package library.service;
 
 import java.util.List;
 
+import library.annotation.Author;
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
@@ -9,6 +10,7 @@ import library.repository.LoanRepository;
 import library.repository.ReaderRepository;
 import library.model.Reader;
 
+@Author(name = "Hiếu", task = "Độc giả: thêm, sửa, khóa / mở khóa (FR-03)")
 public class ReaderService {
     private final ReaderRepository readers;
     private final LoanRepository loans; // chỉ dùng để kiểm tra trước khi xóa

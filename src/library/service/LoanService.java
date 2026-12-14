@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import library.annotation.Author;
 import library.exception.BusinessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
@@ -32,6 +33,8 @@ import library.repository.ReaderRepository;
  * Phần trả sách và biên lai (returnBooks, receipt) do D thêm vào cùng lớp này.
  * Giới hạn số cuốn và số ngày mượn đọc từ ReaderType, không viết số cứng ở đây.
  */
+@Author(name = "M.Long", task = "Mượn sách, gia hạn, quá hạn (FR-04, FR-06, FR-07, FR-09)")
+@Author(name = "T.Long", task = "Trả sách, tính phạt, biên lai (FR-05)")
 public class LoanService {
     /** BR-05: mỗi lần gia hạn thêm 7 ngày, tối đa một lần. */
     public static final int EXTEND_DAYS = 7;
