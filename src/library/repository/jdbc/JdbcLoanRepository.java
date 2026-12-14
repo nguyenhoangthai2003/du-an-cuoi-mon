@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import library.exception.BusinessException;
+import library.exception.DataAccessException;
 import library.exception.DuplicateIdException;
 import library.exception.NotFoundException;
 import library.model.CopyStatus;
@@ -30,7 +31,7 @@ import library.repository.LoanRepository;
 
 /**
  * Bước 6 (JDBC): phần ĐỌC của kho phiếu mượn trên SQL Server. Bước 7: create bằng transaction (rollback khi lỗi)
- * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy (D) cũng bằng transaction; insert, update, deleteById chưa làm.
+ * và markOverdue bằng một câu UPDATE có điều kiện. returnCopy (D) cũng bằng transaction; insert, update đã làm; deleteById chưa làm.
  *
  * Quy tắc: mọi giá trị người dùng nhập chỉ đi qua dấu ? của PreparedStatement,
  * không nối vào chuỗi SQL. Chỉ ghép vào SQL những đoạn cố định do code này viết
@@ -50,6 +51,30 @@ public class JdbcLoanRepository implements LoanRepository {
     }
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    // ---- SQL tạo phiếu (Bước 8: Text Block, không nối chuỗi bằng dấu +) ----
+    private static final String INSERT_LOAN = """
+            INSERT INTO loan (id, reader_id, borrow_date, due_date, status, extended)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """;
+
+    /** UPDATE có điều kiện: 0 dòng nghĩa là không có bản sao đó hoặc nó không còn sẵn sàng. */
+    private static final String BORROW_COPY = """
+            UPDATE book_copy SET status = ?
+            WHERE id = ? AND status = ?
+            """;
+
+    /** Lập phiếu mới: return_date để NULL (chưa trả), tiền phạt 0. */
+    private static final String INSERT_DETAIL_NEW = """
+            INSERT INTO loan_detail (loan_id, copy_id, fine)
+            VALUES (?, ?, 0)
+            """;
+
+    /** Chép nguyên dòng chi tiết (FR-14): đủ return_date, return_condition, fine. */
+    private static final String INSERT_DETAIL_FULL = """
+            INSERT INTO loan_detail (loan_id, copy_id, return_date, return_condition, fine)
+            VALUES (?, ?, ?, ?, ?)
+            """;
 
     private final ConnectionSource connections;
 
@@ -89,8 +114,11 @@ public class JdbcLoanRepository implements LoanRepository {
      */
     @Override
     public Optional<Loan> findByReaderAndCopy(String readerId, String copyId) {
-        String sql = "SELECT l.id FROM loan l JOIN loan_detail d ON d.loan_id = l.id "
-                + "WHERE l.reader_id = ? AND d.copy_id = ? AND d.return_date IS NULL";
+        String sql = """
+                SELECT l.id
+                FROM loan l JOIN loan_detail d ON d.loan_id = l.id
+                WHERE l.reader_id = ? AND d.copy_id = ? AND d.return_date IS NULL
+                """;
         List<String> ids = queryIds(sql, List.of(readerId, copyId));
         return ids.isEmpty() ? Optional.empty() : findById(ids.get(0));
     }
@@ -142,16 +170,19 @@ public class JdbcLoanRepository implements LoanRepository {
 
         long total = count("SELECT COUNT(*) FROM loan l " + where, params);
 
-        String sql = "SELECT l.id, r.name AS reader_name, l.borrow_date, l.due_date, l.status, "
-                + "COUNT(d.copy_id) AS books, "
-                + "SUM(CASE WHEN d.return_date IS NULL THEN 1 ELSE 0 END) AS not_returned, "
-                + "COALESCE(SUM(d.fine), 0) AS fine "
-                + "FROM loan l JOIN reader r ON r.id = l.reader_id "
-                + "LEFT JOIN loan_detail d ON d.loan_id = l.id "
-                + where
-                + " GROUP BY l.id, r.name, l.borrow_date, l.due_date, l.status "
-                + "ORDER BY l.borrow_date DESC, l.id DESC "
-                + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
+        // where chỉ là đoạn điều kiện cố định do buildWhere viết, giá trị đi qua dấu ?
+        String sql = """
+                SELECT l.id, r.name AS reader_name, l.borrow_date, l.due_date, l.status,
+                       COUNT(d.copy_id) AS books,
+                       SUM(CASE WHEN d.return_date IS NULL THEN 1 ELSE 0 END) AS not_returned,
+                       COALESCE(SUM(d.fine), 0) AS fine
+                FROM loan l JOIN reader r ON r.id = l.reader_id
+                LEFT JOIN loan_detail d ON d.loan_id = l.id
+                %s
+                GROUP BY l.id, r.name, l.borrow_date, l.due_date, l.status
+                ORDER BY l.borrow_date DESC, l.id DESC
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+                """.formatted(where);
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(Math.max(0, (page - 1) * size));
         pageParams.add(size);
@@ -245,8 +276,7 @@ public class JdbcLoanRepository implements LoanRepository {
         }
 
         // 1) INSERT phiếu
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO loan (id, reader_id, borrow_date, due_date, status, extended) VALUES (?, ?, ?, ?, ?, ?)")) {
+        try (PreparedStatement ps = c.prepareStatement(INSERT_LOAN)) {
             ps.setString(1, loan.getId());
             ps.setString(2, loan.getReaderId());
             ps.setDate(3, Date.valueOf(loan.getBorrowDate()));
@@ -257,7 +287,7 @@ public class JdbcLoanRepository implements LoanRepository {
         }
 
         // 2) UPDATE bản sao có điều kiện: 0 dòng nghĩa là không có bản sao đó hoặc nó không còn sẵn sàng
-        try (PreparedStatement ps = c.prepareStatement("UPDATE book_copy SET status = ? WHERE id = ? AND status = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(BORROW_COPY)) {
             for (var d : loan.getDetails()) {
                 ps.setString(1, CopyStatus.BORROWED.name());
                 ps.setString(2, d.getCopyId());
@@ -273,8 +303,7 @@ public class JdbcLoanRepository implements LoanRepository {
         }
 
         // 3) batch INSERT chi tiết (return_date để NULL = chưa trả)
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO loan_detail (loan_id, copy_id, fine) VALUES (?, ?, 0)")) {
+        try (PreparedStatement ps = c.prepareStatement(INSERT_DETAIL_NEW)) {
             for (var d : loan.getDetails()) {
                 ps.setString(1, loan.getId());
                 ps.setString(2, d.getCopyId());
@@ -331,8 +360,12 @@ public class JdbcLoanRepository implements LoanRepository {
      */
     @Override
     public int markOverdue(LocalDate today) {
-        String sql = "UPDATE loan SET status = ? WHERE status = ? AND due_date < ? "
-                + "AND EXISTS (SELECT 1 FROM loan_detail d WHERE d.loan_id = loan.id AND d.return_date IS NULL)";
+        String sql = """
+                UPDATE loan SET status = ?
+                WHERE status = ? AND due_date < ?
+                  AND EXISTS (SELECT 1 FROM loan_detail d
+                              WHERE d.loan_id = loan.id AND d.return_date IS NULL)
+                """;
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, LoanStatus.OVERDUE.name());
             ps.setString(2, LoanStatus.BORROWING.name());
@@ -482,8 +515,7 @@ public class JdbcLoanRepository implements LoanRepository {
     }
 
     private static void insertLoanRow(Connection c, Loan loan) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO loan (id, reader_id, borrow_date, due_date, status, extended) VALUES (?, ?, ?, ?, ?, ?)")) {
+        try (PreparedStatement ps = c.prepareStatement(INSERT_LOAN)) {
             ps.setString(1, loan.getId());
             ps.setString(2, loan.getReaderId());
             ps.setDate(3, Date.valueOf(loan.getBorrowDate()));
@@ -499,8 +531,7 @@ public class JdbcLoanRepository implements LoanRepository {
      * return_condition và fine.
      */
     private static void insertDetailRows(Connection c, Loan loan) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO loan_detail (loan_id, copy_id, return_date, return_condition, fine) VALUES (?, ?, ?, ?, ?)")) {
+        try (PreparedStatement ps = c.prepareStatement(INSERT_DETAIL_FULL)) {
             for (var d : loan.getDetails()) {
                 ps.setString(1, loan.getId());
                 ps.setString(2, d.getCopyId());
@@ -544,7 +575,10 @@ public class JdbcLoanRepository implements LoanRepository {
      */
     @Override
     public boolean update(Loan loan) {
-        String sql = "UPDATE loan SET due_date = ?, extended = ?, status = ? WHERE id = ?";
+        String sql = """
+                UPDATE loan SET due_date = ?, extended = ?, status = ?
+                WHERE id = ?
+                """;
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setDate(1, Date.valueOf(loan.getDueDate()));
             ps.setBoolean(2, loan.isExtended());
@@ -569,8 +603,11 @@ public class JdbcLoanRepository implements LoanRepository {
      * câu IN, không truy vấn lặp từng phiếu.
      */
     private List<Loan> loadLoans(String where, List<Object> params) {
-        String sql = "SELECT l.id, l.reader_id, l.borrow_date, l.due_date, l.status, l.extended "
-                + "FROM loan l " + where + " ORDER BY l.borrow_date, l.id";
+        String sql = """
+                SELECT l.id, l.reader_id, l.borrow_date, l.due_date, l.status, l.extended
+                FROM loan l %s
+                ORDER BY l.borrow_date, l.id
+                """.formatted(where);
         List<Object[]> heads = new ArrayList<>();
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             bind(ps, params);
@@ -618,8 +655,13 @@ public class JdbcLoanRepository implements LoanRepository {
      */
     private Map<String, List<Object[]>> loadDetails(List<Object[]> heads) {
         String marks = String.join(", ", heads.stream().map(h -> "?").toList());
-        String sql = "SELECT loan_id, copy_id, return_date, return_condition, fine FROM loan_detail "
-                + "WHERE loan_id IN (" + marks + ") ORDER BY loan_id, copy_id";
+        // marks chỉ gồm các dấu ? cách nhau bằng dấu phẩy
+        String sql = """
+                SELECT loan_id, copy_id, return_date, return_condition, fine
+                FROM loan_detail
+                WHERE loan_id IN (%s)
+                ORDER BY loan_id, copy_id
+                """.formatted(marks);
         Map<String, List<Object[]>> map = new LinkedHashMap<>();
         try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
             int i = 1;
@@ -692,10 +734,10 @@ public class JdbcLoanRepository implements LoanRepository {
     }
 
     /**
-     * Đổi sang DataAccessException của B khi biết chữ ký constructor (hiện dùng
-     * IllegalStateException cho chắc biên dịch).
+     * Bọc lỗi truy cập dữ liệu thành DataAccessException (đúng quy tắc README) để
+     * service và UI không phụ thuộc java.sql. Giữ SQLException làm nguyên nhân gốc.
      */
-    private static RuntimeException dataError(String message, SQLException e) {
-        return new IllegalStateException(message + ": " + e.getMessage(), e);
+    private static DataAccessException dataError(String message, SQLException e) {
+        return new DataAccessException(message + ": " + e.getMessage(), e);
     }
 }
