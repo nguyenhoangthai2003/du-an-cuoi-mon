@@ -204,7 +204,7 @@ Không bắt đầu Bước 6 khi phần bộ nhớ và phần file chưa chạy
 ## 13. Cách chạy
 
 1. Mở **đúng thư mục `thu-vien-muon-tra`** bằng VS Code (không mở thư mục cha), vì chương trình tìm `db.properties` và thư mục `data/` theo thư mục làm việc.
-2. Chạy `src/library/Main.java`. Chương trình hỏi nguồn dữ liệu (NFR-04): **1. File** hoặc **2. SQL Server**.
+2. Chạy `src/library/Main.java`. Chương trình hỏi nguồn dữ liệu (NFR-04): **1. File**, **2. SQL Server**, **3. Chuyển dữ liệu từ File sang SQL Server** (FR-14), hoặc **0. Thoát**.
 
 ### Chế độ File
 - Không cần cài thêm. Dữ liệu lưu trong `data/*.dat`.
@@ -218,7 +218,9 @@ Không bắt đầu Bước 6 khi phần bộ nhớ và phần file chưa chạy
 4. Chạy `Main`, chọn **2**. Nếu không kết nối được, chương trình báo lỗi và quay lại menu chọn nguồn.
 
 ### Chuyển dữ liệu từ File sang SQL Server (FR-14)
-`MigrationService.migrateAll(file, db)` chuyển lần lượt độc giả, sách (kèm bản sao), rồi phiếu mượn (thứ tự theo khóa ngoại). Mã đã có ở CSDL thì bị bỏ qua, nên chạy lại nhiều lần không nhân đôi dữ liệu.
+Ở màn hình chọn nguồn khi khởi động, chọn **3. Chuyển dữ liệu từ File sang SQL Server**. Chương trình đọc dữ liệu trong `data/*.dat`, chuyển lần lượt sách (kèm bản sao), độc giả, rồi phiếu mượn (phiếu đứng cuối vì tham chiếu độc giả và bản sao bằng khóa ngoại), và in số bản ghi đã chuyển / bỏ qua của từng loại. Mã đã có ở CSDL thì bị bỏ qua, nên chạy lại nhiều lần không nhân đôi dữ liệu.
+
+Điều kiện: đã chạy chế độ File ít nhất một lần (để có dữ liệu trong `data/`), đã tạo CSDL bằng `01_schema.sql`, có `db.properties`. Muốn thấy dữ liệu được chuyển thật thì chưa chạy `02_sample_data.sql`. Dùng bằng mã: `new MigrationService().migrateAll(fileRepos, jdbcRepos)`.
 
 ### Xử lý sự cố
 - Lỗi `Thiếu cấu hình 'url'`: chưa có `db.properties`, hoặc VS Code đang mở thư mục cha.
